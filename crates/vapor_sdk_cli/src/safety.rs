@@ -156,9 +156,8 @@ impl SafetyPolicy {
                 confirm: true,
             },
             SdkCommand::Toolchain(ToolchainCommand::Install | ToolchainCommand::Repair)
-            | SdkCommand::Workspace(
-                WorkspaceCommand::Deploy | WorkspaceCommand::ResolveLockfile,
-            ) => Self {
+            | SdkCommand::Workspace(WorkspaceCommand::Deploy)
+            | SdkCommand::Workspace(WorkspaceCommand::ResolveLockfile { .. }) => Self {
                 force: false,
                 strict: false,
                 keep_unused_versions: false,

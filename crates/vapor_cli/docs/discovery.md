@@ -1,103 +1,60 @@
-# Vapor home and product discovery
+# Vapor home, user data, and source discovery
 
-Vapor has three distinct path domains:
+Vapor uses separate roots for its installed application, mutable data, authored
+source, and managed products. They have different owners and lifecycles.
 
-1. **Vapor home** owns the installed runtime, tools, writable data, caches,
-   sources, and documentation.
-2. **Product root** is an external game or app installation which Vapor has
-   been explicitly asked to manage. Loo Cast's Steam install is a Packagepack
-   mount with a common manifest, one executable for the current platform, and
-   only that executable's declared required runtime libraries.
-3. **Source workspace** is a separately selected authoring checkout.
+1. **Vapor App Instance** is the immutable, versioned installed Vapor release.
+   The standalone layout stores releases under the OS-specific Vapor User Data
+   root at `apps/vapor/releases/<version>` and selects the active release with
+   `active.version`.
+2. **Vapor User Data** owns mutable toolchains, Cargo home and build outputs,
+   configuration, state, logs, caches, downloads, and generated output. Linux
+   uses `$XDG_DATA_HOME/vapor` (normally `~/.local/share/vapor`); Windows uses
+   `%LOCALAPPDATA%\Vapor`.
+3. **Vapor Superworkspace** owns source checkouts. The canonical development
+   root is `~/Vapor` on Linux and `%USERPROFILE%\Vapor` on Windows, with
+   repositories under `sources/`. A `Superworkspace.vapor.toml` marker
+   identifies the root. It remains independent from the versioned App Instance
+   and User Data even when its conventional name includes “Vapor.”
+4. **Product root** is an external game or application installation explicitly
+   managed by Vapor. Loo-Cast's Steam install is a Packagepack mount; it is not
+   Vapor home and does not own Vapor tools, source, logs, or caches.
 
-These roots are never interchangeable. In particular, `App.vapor.toml` in a
-Steam product root describes that product and cannot identify Vapor home.
+`VAPOR_HOME` explicitly selects an installed App Instance for commands that
+need app context. Product adapters may receive `VAPOR_PRODUCT_ROOT`. Source
+selection is independent:
 
-## Vapor home
+1. explicit source/root supplied to the command;
+2. the most-specific registered source containing the current directory;
+3. the remembered active source registered by `source open`;
+4. no source, leaving source-bound commands to request an explicit
+   `source open PATH`.
 
-The default home is `%USERPROFILE%\\Vapor` on Windows and `$HOME/Vapor` on
-Linux. `VAPOR_HOME` selects another home explicitly. Every valid home contains
-`Vapor-Home.toml` with the Vapor identity; discovery does not fall back to a
-Steam installation.
+`VAPOR_WORKSPACE`, when set, supplies explicit workspace context to workflows
+that support it; it does not relocate the canonical Superworkspace.
 
-```text
-<Vapor home>/
-├── Vapor-Home.toml
-├── bin/<target>/                 installed Vapor applications and service
-├── cache/build/<target>/         target-specific build cache
-├── config/                       user configuration
-├── content/                      installed Vapor-managed content
-├── data/state/                   indexes, receipts, logs, and preferences
-├── docs/                         installed documentation
-├── examples/
-├── metadata/toolchain.toml       pinned toolchain identity
-├── output/                       generated output
-├── resources/                    scripts and managed helpers
-├── sources/                      developer source workspaces
-└── tools/
-    ├── cargo/{bin,home}/
-    └── rustup/{bin,home}/
-```
+`source open PATH` and `source add PATH` canonicalize the path and locate the
+highest applicable root marker. `App-Source.vapor.toml` identifies a
+source/depot root; ordinary workspaces use `Workspace.vapor.toml`. A standalone
+content manifest is not a source root.
 
-`Vapor-Home.toml` is the installation marker. A product's `App.vapor.toml`
-belongs to the product root and is not copied into Vapor home as an identity
-marker.
+## Ownership boundary and migration status
 
-```text
-<app-root>/
-├── App.vapor.toml
-├── bin/
-│   ├── vapor-launch.sh
-│   ├── vapor-launch.cmd
-│   ├── vapor[.exe]                         bootstrap compatibility
-│   ├── x86_64-unknown-linux-gnu/vapor-entrypoint
-│   ├── x86_64-unknown-linux-gnu/vapor
-│   ├── x86_64-pc-windows-gnullvm/vapor-entrypoint.exe
-│   └── x86_64-pc-windows-gnullvm/vapor.exe
-├── lib/
-└── content/default/                     depot-owned default App
+The installation marker identifies the App Instance; `App.vapor.toml` in a
+Steam product root cannot identify Vapor. User Data state stores source
+registration so switching App Instance versions does not lose the selected
+Superworkspace. Ordinary Vapor uninstall preserves User Data and authored
+source; explicit erase-all is a separate operation that removes registered
+Vapor-owned roots while preserving neighboring files.
 
-<Vapor User Data>/
-├── state/                                selection and installer receipts
-├── logs/ and diagnostics/
-├── content/                              mutable Workshop packages
-├── output/                               disposable build and depot staging
-├── cache/build/                          managed Cargo build outputs
-└── tools/
-    ├── cargo/home/
-    ├── rustup/{bin,home}/
-    ├── steamcmd/
-    └── cross-toolchains
-```
-
-Vapor commands may receive explicit product context through
-`VAPOR_PRODUCT_ROOT` when a product adapter needs a path. Loo Cast's
-`Packagepack.vapor.toml` selects its Engine and Game identities, while the
-self-contained executable embeds their runnable code. Steam owns the manifest
-and target executable; they are not fetched from Workshop or the Artifact
-Server at runtime.
-
-Mad Max follows a different ownership rule: Steam installs the publisher-owned
-game, and Vapor may discover or accept its local directory. Vapor must not
-package or distribute the base game.
-
-## Source root selection
-
-Starting Vapor discovers its home from `VAPOR_HOME` or the running executable's
-location. Authoring source is selected independently:
-
-1. `VAPOR_WORKSPACE`, when set;
-2. the path stored in `<Vapor User Data>/state/source-workspace` by
-   `source open`;
-3. no source, leaving the shell closed until `source open SOURCE` succeeds.
-
-`source open PATH` and `source add PATH` canonicalize the selected directory,
-walk its ancestors, and choose the highest `[root]` or `[workspace]` marker.
-`App-Source.vapor.toml` identifies a source/depot root; ordinary workspaces use
-`Workspace.vapor.toml`. A standalone content manifest is not a source root.
-
-Source workspaces must be disjoint from Vapor home. Product roots may be outside
-both and are accessed only through explicit product context.
+The current Core still exposes a legacy `sources_root()` inside the App
+Instance and uses it as a special allowed source location. That compatibility
+path does not define the canonical Superworkspace. Default Developer bootstrap,
+source migration, and erase-all must converge on the registered
+`~/Vapor/sources` or `%USERPROFILE%\Vapor\sources` root without putting
+checkouts inside an immutable App Instance or silently orphaning existing
+source registrations. This boundary remains an integration item until the
+Core and Installer paths prove it.
 
 ## Steam content mount
 
@@ -105,16 +62,10 @@ The Loo-Cast Steam app is a local Packagepack source, not Vapor's installation.
 Its common depot contains `Packagepack.vapor.toml`; each OS depot contains one
 matching Packagepack executable and only its declared required runtime
 libraries. Steam starts the product binary directly. No Vapor locator or
-runtime is bundled. Removing Loo Cast through Steam leaves Vapor home and its
-user data intact.
-
-Runtime executables, GUI applications, the service, toolchains, docs, sources,
-cache, and writable state belong to Vapor home, never to the Loo-Cast Steam
-depot. Users install and open Vapor independently; the Steam payload is not a
-Vapor installer or tools launcher.
-
-## User-facing commands
+runtime is bundled. Removing Loo Cast through Steam leaves Vapor App Instance,
+User Data, and Superworkspace intact.
 
 Run source-bound commands after selecting a source with `source open PATH`.
-Vapor itself may be started from any working directory; its home is derived
-from the installation marker and executable path, not the current directory.
+Vapor itself may start from any working directory; installed app context,
+mutable User Data, source selection, and product context are resolved through
+their respective roots rather than inferred from one shared “Vapor home.”

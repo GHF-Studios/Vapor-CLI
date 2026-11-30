@@ -5,8 +5,8 @@ Run `help` for the command list or `help <COMMAND>` for argument details.
 context and command authority after the app root has been prepared by
 Vapor Installer. Host-level direct facades are limited to explicit automation
 entrypoints: `source`, `metadata`, `installation`, `cleanup`, `binaries`,
-`libraries`, `launch`, `content`, `root`, `script run`, `provider`, and
-`diagnostics`.
+`libraries`, `launch`, `content`, `root`, `snapshot`, `script run`, `provider`,
+and `diagnostics`.
 
 Repeatable automation should live in
 `resources/vapor/vapor-scripts/NAME.vapor` and run through `vapor script run
@@ -423,14 +423,19 @@ scripts may run `ide status` and `ide repair --dry-run`, but not real
 
 ## Application and depot workflows
 
-### `root build [--release] [--target TARGET]... [--release-targets] [--host-only]`
+### `root build [--project PROJECT] [--release] [--target TARGET]... [--release-targets] [--host-only]`
 
-Build installable Cargo workspaces into app-root build outputs under
+Build Cargo workspaces into app-root build outputs under
 `output/dev/<project>/`, or `output/release/<project>/` with `--release`.
-Installable means a workspace declares at least one
-`[workspace].binaries` entry. When `[root.runtime].targets` is declared,
+Without `--project`, the command builds only installable workspaces, meaning
+workspaces that declare at least one `[workspace].binaries` entry. When
+`[root.runtime].targets` is declared,
 omitting target flags builds that full runtime matrix by default. Repeat
 `--target` to build an explicit custom subset, such as only Windows GNU/LLVM.
+Use `--project NAME` to build one declared workspace, including a non-installable
+workspace; without it, `root build` retains the default of building every
+installable workspace. The project name must match a workspace declared in the
+Vapor workspace manifest.
 `--release` selects Cargo's optimized profile and is accepted only in Vapor's
 designated GitHub Actions distribution job. Local work uses the single `dev`
 profile. The distribution job sets `VAPOR_DISTRIBUTION_JOB=steam-release-v1`.
@@ -441,6 +446,32 @@ create release binaries locally.
 launch scripts. Use `root deploy` to promote already-built app outputs into the
 active app root, or `root stage-standalone` to assemble a separate Vapor-only
 release root under Vapor User Data without changing the active installation.
+
+## Build snapshots
+
+### `snapshot prepare-local --max-index-bytes N --max-entries N --max-file-bytes N --max-path-bytes N --max-compressed-bytes N`
+
+Build every workspace and profile in the checked-in snapshot recipe for the
+native target supported by the installed Vapor toolchain, then write one
+deterministic unsigned archive under canonical Vapor User Data. The source
+recipe, registered Superworkspace, Cargo roots, host, target, and output
+directory are inferred by Vapor; callers cannot select an alternate tree.
+Every resource ceiling is required because final limits must come from
+measured candidate size and restore capacity. The archive is local diagnostic
+output: this command does not sign it, publish it, activate it, or change the
+currently selected Cargo target tree. A successful run keeps only the newest
+completed local candidate for that host/target; it replaces older candidates
+only after the new archive is fully written and synced. Ordinary builds remain
+available without a candidate.
+
+```text
+vapor snapshot prepare-local \
+  --max-index-bytes N \
+  --max-entries N \
+  --max-file-bytes N \
+  --max-path-bytes N \
+  --max-compressed-bytes N
+```
 
 `--release-targets` is an explicit spelling of the manifest target-matrix
 default; it does not select Cargo's release profile. Use `--host-only` for a

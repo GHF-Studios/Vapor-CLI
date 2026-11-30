@@ -30,6 +30,7 @@ mod model;
 mod platform_ssh;
 pub(crate) use platform_ssh::execute as execute_platform_ssh;
 mod root_commands;
+mod snapshot_commands;
 mod source_commands;
 pub use model::*;
 
@@ -131,6 +132,7 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
         ShellCommand::Docs { command } => execute_docs(command, state)?,
         ShellCommand::Ide { command } => execute_ide(command, state)?,
         ShellCommand::Root { command } => root_commands::execute_root(command, state)?,
+        ShellCommand::Snapshot { command } => snapshot_commands::execute_snapshot(command)?,
         ShellCommand::Content { command } => content_commands::execute_content(command, state)?,
         ShellCommand::Script { command } => execute_script_command(command, state)?,
         ShellCommand::Provider { command } => execute_provider(command, state)?,
@@ -725,7 +727,7 @@ pub(crate) fn print_warnings(warnings: Vec<String>) {
 mod client_launch_tests {
     use super::client_commands::require_workshop_id;
     use super::model::client_launch_arguments;
-    use super::{ClientCommand, ClientLaunchMode, RootCommand, ShellCommand};
+    use super::{ClientCommand, ClientLaunchMode, RootCommand, ShellCommand, SnapshotCommand};
     use clap::Parser;
     use std::ffi::OsString;
 
@@ -862,9 +864,70 @@ mod client_launch_tests {
                 command: RootCommand::Build {
                     release: true,
                     host_only: true,
+                    project: None,
                     ..
                 }
             }
         ));
+    }
+
+    #[test]
+    fn root_build_accepts_one_declared_project_selector() {
+        let parsed =
+            ShellCommand::try_parse_from(["vapor", "root", "build", "--project", "vapor-cli"])
+                .unwrap();
+
+        assert!(matches!(
+            parsed,
+            ShellCommand::Root {
+                command: RootCommand::Build {
+                    project: Some(project),
+                    ..
+                }
+            } if project == "vapor-cli"
+        ));
+    }
+
+    #[test]
+    fn local_snapshot_preparation_requires_explicit_resource_limits() {
+        let parsed = ShellCommand::try_parse_from([
+            "vapor",
+            "snapshot",
+            "prepare-local",
+            "--max-index-bytes",
+            "65536",
+            "--max-entries",
+            "1000000",
+            "--max-file-bytes",
+            "68719476736",
+            "--max-path-bytes",
+            "4096",
+            "--max-compressed-bytes",
+            "17179869184",
+        ])
+        .expect("local snapshot candidates require explicit policy ceilings");
+
+        assert!(matches!(
+            parsed,
+            ShellCommand::Snapshot {
+                command: SnapshotCommand::PrepareLocal {
+                    max_index_bytes: 65536,
+                    max_entries: 1_000_000,
+                    max_file_bytes: 68_719_476_736,
+                    max_path_bytes: 4096,
+                    max_compressed_bytes: 17_179_869_184,
+                }
+            }
+        ));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "snapshot",
+                "prepare-local",
+                "--max-index-bytes",
+                "65536",
+            ])
+            .is_err()
+        );
     }
 }

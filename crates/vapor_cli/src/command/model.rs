@@ -144,6 +144,13 @@ pub enum ShellCommand {
         command: RootCommand,
     },
 
+    /// Prepare a local Vapor-managed Cargo snapshot candidate for measurement.
+    Snapshot {
+        /// Local snapshot operation.
+        #[command(subcommand)]
+        command: SnapshotCommand,
+    },
+
     /// Inspect or operate on typed Workshop/content nodes.
     Content {
         /// Content operation.
@@ -598,8 +605,11 @@ pub enum IdeCommand {
 /// Complete application/depot root operations.
 #[derive(Debug, Subcommand)]
 pub enum RootCommand {
-    /// Build every root application project into Vapor-home build outputs.
+    /// Build root application projects into Vapor-home build outputs.
     Build {
+        /// Build one declared Cargo workspace instead of all installable workspaces.
+        #[arg(long, value_name = "PROJECT")]
+        project: Option<String>,
         /// Build optimized release artifacts without promoting them.
         #[arg(long)]
         release: bool,
@@ -678,6 +688,29 @@ pub enum RootCommand {
         /// Confirm the real network upload.
         #[arg(long)]
         yes: bool,
+    },
+}
+
+/// Local-only snapshot candidate operations. These never publish to Build Cache.
+#[derive(Debug, Clone, Subcommand)]
+pub enum SnapshotCommand {
+    /// Build the complete registered recipe and write an unsigned local archive.
+    PrepareLocal {
+        /// Maximum serialized snapshot index size, in bytes.
+        #[arg(long, value_name = "BYTES")]
+        max_index_bytes: usize,
+        /// Maximum number of indexed archive entries.
+        #[arg(long, value_name = "COUNT")]
+        max_entries: u64,
+        /// Maximum total file payload size, in bytes.
+        #[arg(long, value_name = "BYTES")]
+        max_file_bytes: u64,
+        /// Maximum logical path length, in bytes.
+        #[arg(long, value_name = "BYTES")]
+        max_path_bytes: usize,
+        /// Maximum compressed archive size, in bytes.
+        #[arg(long, value_name = "BYTES")]
+        max_compressed_bytes: u64,
     },
 }
 
@@ -895,9 +928,8 @@ pub enum ScriptCommand {
 
 #[cfg(test)]
 mod platform_ssh_parse_tests {
-    use super::{PlatformCommand, PlatformSshCommand, ShellCommand};
+    use super::{PlatformCommand, PlatformSshCapability, PlatformSshCommand, ShellCommand};
     use clap::Parser;
-    use std::path::PathBuf;
 
     fn request(args: &[&str]) -> PlatformSshCommand {
         match ShellCommand::try_parse_from(args).expect("valid request") {
@@ -918,9 +950,10 @@ mod platform_ssh_parse_tests {
             "--purpose",
             "debug host",
             "--capability",
-            "vapor_deploy",
+            "vapor-deploy",
         ]) {
             PlatformSshCommand::Request { duration_hours, .. } => assert_eq!(duration_hours, 8),
+            other => panic!("expected SSH request command, got {other:?}"),
         }
     }
 
@@ -945,6 +978,7 @@ mod platform_ssh_parse_tests {
                     PlatformSshCapability::VaporServiceControl
                 ]
             ),
+            other => panic!("expected SSH request command, got {other:?}"),
         }
     }
 

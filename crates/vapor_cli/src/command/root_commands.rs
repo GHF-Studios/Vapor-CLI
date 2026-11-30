@@ -4,7 +4,7 @@ use super::client_commands::{
     connect_client_service, print_service_operation_message, send_client_action,
 };
 use super::content_commands::open_workspace_in_service;
-use super::{resolve_publish_runtime_targets, resolve_runtime_targets, RootCommand, ShellState};
+use super::{RootCommand, ShellState, resolve_publish_runtime_targets, resolve_runtime_targets};
 use crate::{
     app_local_tools::AppToolRequirement,
     distribution::StageOptions,
@@ -54,6 +54,7 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
     let metadata = ResolvedMetadata::resolve(state);
     match command {
         RootCommand::Build {
+            project,
             release,
             target,
             release_targets,
@@ -72,7 +73,11 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
             } else {
                 CargoWorkflow::Build
             };
-            run_root_workflow_targets(state, workflow, &targets)?;
+            let selection = project.map_or(
+                vapor_client_protocol::WorkspaceProjectSelection::Installable,
+                vapor_client_protocol::WorkspaceProjectSelection::Named,
+            );
+            run_root_workflow_targets(state, workflow, &targets, selection)?;
             println!(
                 "hint: deploy built app outputs with `root deploy`, package with `root package`, or publish with `root publish`"
             );
@@ -328,12 +333,7 @@ fn run_root_workflow_targets(
     state: &ShellState,
     workflow: CargoWorkflow,
     targets: &[String],
+    selection: vapor_client_protocol::WorkspaceProjectSelection,
 ) -> Result<(), String> {
-    super::execute_workspace_tool(
-        state,
-        workflow,
-        vapor_client_protocol::WorkspaceProjectSelection::Installable,
-        targets,
-    )
-    .map(|_| ())
+    super::execute_workspace_tool(state, workflow, selection, targets).map(|_| ())
 }

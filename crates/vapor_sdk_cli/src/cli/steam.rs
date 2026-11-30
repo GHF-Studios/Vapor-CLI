@@ -26,9 +26,9 @@ impl SteamCommand {
 
 #[derive(Args)]
 pub(super) struct SteamToolArgs {
-    /// SteamCMD executable path. Defaults to resolving `steamcmd` through PATH.
-    #[arg(long, default_value = "steamcmd", help_heading = "Steam")]
-    steamcmd: PathBuf,
+    /// Explicit SteamCMD executable override. Defaults to Vapor-managed SteamCMD.
+    #[arg(long, help_heading = "Steam")]
+    steamcmd: Option<PathBuf>,
 }
 
 impl SteamToolArgs {
@@ -44,9 +44,9 @@ pub(super) struct SteamLoginArgs {
     /// Steam account used by SteamCMD.
     #[arg(long, help_heading = "Steam")]
     account: String,
-    /// SteamCMD executable path. Defaults to resolving `steamcmd` through PATH.
-    #[arg(long, default_value = "steamcmd", help_heading = "Steam")]
-    steamcmd: PathBuf,
+    /// Explicit SteamCMD executable override. Defaults to Vapor-managed SteamCMD.
+    #[arg(long, help_heading = "Steam")]
+    steamcmd: Option<PathBuf>,
 }
 
 impl SteamLoginArgs {

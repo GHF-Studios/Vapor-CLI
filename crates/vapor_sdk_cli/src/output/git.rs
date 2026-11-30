@@ -16,7 +16,10 @@ pub(crate) fn print_build(
     println!("cache key: {}", report.cache_key);
     println!("cached executable: {}", report.executable.display());
     println!("payload archive: {}", report.payload_archive.display());
-    println!("payload archive size: {} bytes", report.payload_archive_bytes);
+    println!(
+        "payload archive size: {} bytes",
+        report.payload_archive_bytes
+    );
     println!("payload archive SHA-256: {}", report.payload_archive_sha256);
     println!("source bundle: {}", report.source_bundle.display());
     println!("source bundle size: {} bytes", report.source_bundle_bytes);
@@ -78,12 +81,35 @@ pub(crate) fn print_windows_inventory(
     println!("archive size: {} bytes", report.archive_bytes);
     println!("archive SHA-256: {}", report.archive_sha256);
     println!("inventory: {}", report.inventory_path.display());
-    println!("files: {}; expanded bytes: {}", report.file_count, report.expanded_bytes);
-    println!("executables: {}; DLLs: {}", report.executables.len(), report.dlls.len());
-    let distinct_packages = report.package_records.iter().map(|record| record.package.as_str()).collect::<BTreeSet<_>>();
-    println!("package-version records: {}; distinct package names: {}", report.package_records.len(), distinct_packages.len());
+    println!(
+        "files: {}; expanded bytes: {}",
+        report.file_count, report.expanded_bytes
+    );
+    println!(
+        "executables: {}; DLLs: {}",
+        report.executables.len(),
+        report.dlls.len()
+    );
+    let distinct_packages = report
+        .package_records
+        .iter()
+        .map(|record| record.package.as_str())
+        .collect::<BTreeSet<_>>();
+    println!(
+        "package-version records: {}; distinct package names: {}",
+        report.package_records.len(),
+        distinct_packages.len()
+    );
     for expected in report.expected_paths {
-        println!("{}: {}", expected.path, if expected.present { "present" } else { "absent" });
+        println!(
+            "{}: {}",
+            expected.path,
+            if expected.present {
+                "present"
+            } else {
+                "absent"
+            }
+        );
     }
     if let Some(versions) = report.package_versions {
         println!("package versions:\n{}", versions.trim_end());
@@ -91,15 +117,23 @@ pub(crate) fn print_windows_inventory(
         println!("package versions: absent");
     }
     if let Some(moved) = report.libexec_moved {
-        println!("relocated Git helpers (etc/libexec-moved.txt):\n{}", moved.trim_end());
+        println!(
+            "relocated Git helpers (etc/libexec-moved.txt):\n{}",
+            moved.trim_end()
+        );
     } else {
         println!("relocated Git helpers (etc/libexec-moved.txt): absent");
     }
-    println!("license/notice paths: {}", report.license_and_notice_paths.len());
+    println!(
+        "license/notice paths: {}",
+        report.license_and_notice_paths.len()
+    );
     for path in report.license_and_notice_paths {
         println!("  {path}");
     }
     println!("note: cache-only inspection; no files were extracted, activated, or published");
-    if globals.verbose { super::common::print_spec(spec); }
+    if globals.verbose {
+        super::common::print_spec(spec);
+    }
     Ok(())
 }

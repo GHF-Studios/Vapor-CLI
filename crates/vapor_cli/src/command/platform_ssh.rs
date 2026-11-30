@@ -109,7 +109,9 @@ impl LocalStore {
                 }
             }
         }
-        println!("Local Platform SSH key removed. Any approved server grant remains until its approved expiry or operator revocation.");
+        println!(
+            "Local Platform SSH key removed. Any approved server grant remains until its approved expiry or operator revocation."
+        );
         Ok(())
     }
 
@@ -276,7 +278,9 @@ impl LocalStore {
                     });
                 }
                 _ => {
-                    return Err("Vapor Identity returned an unknown authorization status".to_owned())
+                    return Err(
+                        "Vapor Identity returned an unknown authorization status".to_owned()
+                    );
                 }
             }
         }

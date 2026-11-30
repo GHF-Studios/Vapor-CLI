@@ -66,7 +66,11 @@ fn print_status_details(report: &SteamStatusReport) {
     );
     println!(
         "  requested_steamcmd: {}",
-        report.requested_steamcmd.display()
+        report
+            .requested_steamcmd
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "Vapor-managed default".to_owned())
     );
     println!(
         "  resolved_steamcmd: {}",

@@ -1,8 +1,8 @@
 //! Clap parser and conversion into SDK-core command requests.
 
 mod args;
-mod leaf;
 mod git;
+mod leaf;
 mod pack;
 mod packagepack;
 mod repair;
@@ -11,8 +11,8 @@ mod template;
 mod toolchain;
 
 use clap::{Parser, Subcommand};
-use leaf::LeafCommand;
 use git::GitCommand;
+use leaf::LeafCommand;
 use pack::PackCommand;
 use packagepack::PackagepackCommand;
 use repair::RepairCommand;
@@ -215,7 +215,11 @@ enum WorkspaceManageCommand {
     /// Create or update SDK-managed workspace structure.
     Sync,
     /// Refresh Cargo.lock from Vapor's local Cargo cache without network access.
-    ResolveLockfile,
+    ResolveLockfile {
+        /// Allow Cargo to refresh registry data over the network.
+        #[arg(long)]
+        online: bool,
+    },
 }
 
 impl WorkspaceManageCommand {
@@ -223,8 +227,50 @@ impl WorkspaceManageCommand {
         match self {
             Self::Status => core::WorkspaceCommand::Status,
             Self::Sync => core::WorkspaceCommand::Sync,
-            Self::ResolveLockfile => core::WorkspaceCommand::ResolveLockfile,
+            Self::ResolveLockfile { online } => core::WorkspaceCommand::ResolveLockfile {
+                mode: if online {
+                    core::LockfileRefreshMode::Online
+                } else {
+                    core::LockfileRefreshMode::Offline
+                },
+            },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cli;
+    use clap::Parser;
+    use vapor_sdk_core as core;
+
+    #[test]
+    fn workspace_lockfile_refresh_accepts_explicit_online_mode() {
+        let parsed =
+            Cli::try_parse_from(["vapor sdk", "workspace", "resolve-lockfile", "--online"]);
+
+        let (_, command) = parsed
+            .expect("--online should be an explicit supported mode")
+            .into_parts();
+        assert_eq!(
+            command,
+            core::SdkCommand::Workspace(core::WorkspaceCommand::ResolveLockfile {
+                mode: core::LockfileRefreshMode::Online,
+            })
+        );
+    }
+
+    #[test]
+    fn workspace_lockfile_refresh_defaults_to_offline_mode() {
+        let (_, command) = Cli::try_parse_from(["vapor sdk", "workspace", "resolve-lockfile"])
+            .expect("default resolve-lockfile mode should parse")
+            .into_parts();
+        assert_eq!(
+            command,
+            core::SdkCommand::Workspace(core::WorkspaceCommand::ResolveLockfile {
+                mode: core::LockfileRefreshMode::Offline,
+            })
+        );
     }
 }
 

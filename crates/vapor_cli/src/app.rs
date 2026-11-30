@@ -3,8 +3,9 @@
 use crate::{
     app_local_tools,
     command::{
-        self, CleanupCommand, ClientCommand, ContentCommand, Control, DiagnosticsCommand, LaunchCommand,
-        PlatformCommand, ProviderCommand, RootCommand, ScriptCommand, ShellCommand, SourceCommand,
+        self, CleanupCommand, ClientCommand, ContentCommand, Control, DiagnosticsCommand,
+        LaunchCommand, PlatformCommand, ProviderCommand, RootCommand, ScriptCommand, ShellCommand,
+        SnapshotCommand, SourceCommand,
     },
     diagnostics::{self, CaptureOptions},
     discovery::EnvironmentPaths,
@@ -332,6 +333,11 @@ enum HostSubcommand {
         #[command(subcommand)]
         command: RootCommand,
     },
+    /// Prepare a local Vapor-managed Cargo snapshot candidate for measurement.
+    Snapshot {
+        #[command(subcommand)]
+        command: SnapshotCommand,
+    },
     /// Run a source-controlled Vapor script.
     Script {
         #[command(subcommand)]
@@ -407,6 +413,7 @@ impl HostSubcommand {
             HostSubcommand::Metadata { format } => ShellCommand::Metadata { format },
             HostSubcommand::Content { command } => ShellCommand::Content { command },
             HostSubcommand::Root { command } => ShellCommand::Root { command },
+            HostSubcommand::Snapshot { command } => ShellCommand::Snapshot { command },
             HostSubcommand::Script { command } => ShellCommand::Script { command },
             HostSubcommand::Provider { command } => ShellCommand::Provider { command },
             HostSubcommand::Sdk { args } => ShellCommand::Sdk { args },
@@ -590,6 +597,42 @@ mod plain_input_tests {
             Some(ShellCommand::Source {
                 command: crate::command::SourceCommand::Open { source }
             }) if source == "My Workspace"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod host_snapshot_command_tests {
+    use super::{HostCommand, StartupMode};
+    use crate::command::{ShellCommand, SnapshotCommand};
+    use clap::Parser;
+
+    #[test]
+    fn local_snapshot_preparation_is_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "snapshot",
+            "prepare-local",
+            "--max-index-bytes",
+            "65536",
+            "--max-entries",
+            "1000000",
+            "--max-file-bytes",
+            "68719476736",
+            "--max-path-bytes",
+            "4096",
+            "--max-compressed-bytes",
+            "17179869184",
+        ])
+        .expect("host command parses the local candidate operation")
+        .into_startup_mode()
+        .expect("one-shot operation has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Snapshot {
+                command: SnapshotCommand::PrepareLocal { .. }
+            })
         ));
     }
 }

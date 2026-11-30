@@ -47,9 +47,7 @@ fn normalize_response_file(argument: &OsString) -> std::io::Result<()> {
 
     let response_path = Path::new(response_path);
     let response = fs::read_to_string(response_path)?;
-    let normalized = response
-        .replace(r"\\\\?\\", "")
-        .replace(r"\\?\", "");
+    let normalized = response.replace(r"\\\\?\\", "").replace(r"\\?\", "");
     if normalized != response {
         fs::write(response_path, normalized)?;
     }
