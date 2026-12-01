@@ -9,8 +9,9 @@ source, and managed products. They have different owners and lifecycles.
    `active.version`.
 2. **Vapor User Data** owns mutable toolchains, Cargo home and build outputs,
    configuration, state, logs, caches, downloads, and generated output. Linux
-   uses `$XDG_DATA_HOME/vapor` (normally `~/.local/share/vapor`); Windows uses
-   `%LOCALAPPDATA%\Vapor`.
+   uses `~/Vapor/user-data`; Windows uses `%USERPROFILE%\Vapor\user-data`.
+   `~/Vapor` is also the canonical Superworkspace and contains `sources/`;
+   mutable Vapor state is isolated under `user-data/`.
 3. **Vapor Superworkspace** owns source checkouts. The canonical development
    root is `~/Vapor` on Linux and `%USERPROFILE%\Vapor` on Windows, with
    repositories under `sources/`. A `Superworkspace.vapor.toml` marker
