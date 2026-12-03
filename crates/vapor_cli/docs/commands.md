@@ -182,30 +182,32 @@ common-location Git.
 
 ## Platform SSH requests
 
-### `platform ssh request --purpose TEXT --capability CAPABILITY... [--duration-hours HOURS] [--identity-file PATH]`
+### `platform ssh`
 
-Request temporary SSH access to the Platform host. Vapor uses the default
-Ed25519 identity under Vapor User Data at `ssh/platform_ed25519` and creates it
-only when neither the private nor public file exists. An explicit
-`--identity-file` selects an existing OpenSSH identity; Vapor never replaces
-existing or incomplete key files. OpenSSH `ssh-keygen` must be installed.
-
-The request is sent to the configured `VAPOR_PLATFORM_BASE_URL` (default
-`https://vapor.ghf-studios.site`). Vapor starts Identity's device authorization,
-opens the confirmation page, and waits for you to approve the exact fingerprint,
-purpose, capabilities, and duration. Supported capabilities are
-`vapor_deploy`, `vapor_service_control`, and `host_admin`; host administrator
-access must be requested alone. Duration defaults to one hour and is limited to
-one through eight hours.
-
-After Identity confirms, Vapor submits the public key and request using the
-single-use credential held in process memory. The private key never leaves
-Vapor User Data. A successful request is still pending until a Platform root
-operator separately approves a grant and chooses the actual access.
+Platform access uses a Vapor-managed OpenSSH version and a dedicated key under
+Vapor User Data. It never uses the host's SSH config, agent, or known-hosts
+file. Requesting access starts Identity's browser confirmation; the Platform
+operator must separately approve the grant. `status` shows the HTTPS-published
+host-key fingerprint for an active request so it can be reviewed before pinning.
 
 ```text
-platform ssh request --purpose "inspect release configuration" --capability host_admin --duration-hours 1
+platform ssh request [--purpose TEXT] [--duration-hours 1..8] [--capability vapor-deploy|vapor-service-control|host-admin ...]
+platform ssh status [REQUEST_ID]
+platform ssh trust-host --fingerprint SHA256:...
+platform ssh connect REQUEST_ID
+platform ssh exec REQUEST_ID -- COMMAND [ARG ...]
+platform ssh remove-key
 ```
+
+The request defaults to eight hours and deployment plus service-control
+capabilities. `host-admin` must be requested alone. `status` lists only
+requests whose local status proof is present. `trust-host` makes no change
+unless the supplied fingerprint exactly matches the current HTTPS-published
+Platform key. `connect` and `exec` require a currently active, unexpired grant
+and a pinned host key. `remove-key` removes this machine's private key and
+request proofs only; the server grant remains until expiry or operator
+revocation. Set `VAPOR_PLATFORM_URL` only for a trusted HTTPS deployment or a
+loopback development server.
 
 ## Installation resources
 

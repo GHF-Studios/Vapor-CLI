@@ -392,6 +392,34 @@ pub enum PlatformSshCommand {
         capability: Vec<PlatformSshCapability>,
     },
 
+    /// Show locally known request statuses, or one selected request.
+    Status {
+        /// Local request identifier; omit to list locally tracked requests.
+        request_id: Option<String>,
+    },
+
+    /// Start an interactive SSH connection for an active approved grant.
+    Connect {
+        /// Local request identifier.
+        request_id: String,
+    },
+
+    /// Run one remote command for an active approved grant.
+    Exec {
+        /// Local request identifier.
+        request_id: String,
+        /// Remote command and arguments after `--`.
+        #[arg(last = true, required = true, allow_hyphen_values = true)]
+        command: Vec<std::ffi::OsString>,
+    },
+
+    /// Confirm the HTTPS-published host fingerprint and update Vapor's known-hosts pin.
+    TrustHost {
+        /// SHA256 fingerprint displayed by Platform SSH status or connection diagnostics.
+        #[arg(long)]
+        fingerprint: String,
+    },
+
     /// Remove this machine's dedicated SSH key pair.
     RemoveKey,
 }
@@ -1001,5 +1029,25 @@ mod platform_ssh_parse_tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn status_accepts_an_optional_request_id() {
+        assert!(matches!(request(&["vapor", "platform", "ssh", "status"]), PlatformSshCommand::Status { request_id: None }));
+        assert!(matches!(request(&["vapor", "platform", "ssh", "status", "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190"]), PlatformSshCommand::Status { request_id: Some(_) }));
+    }
+
+    #[test]
+    fn exec_preserves_arguments_after_the_separator() {
+        match request(&["vapor", "platform", "ssh", "exec", "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190", "--", "printf", "hello world", "--literal"]) {
+            PlatformSshCommand::Exec { command, .. } => assert_eq!(command, ["printf", "hello world", "--literal"]),
+            other => panic!("expected SSH exec command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn connect_and_explicit_host_trust_parse() {
+        assert!(matches!(request(&["vapor", "platform", "ssh", "connect", "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190"]), PlatformSshCommand::Connect { .. }));
+        assert!(matches!(request(&["vapor", "platform", "ssh", "trust-host", "--fingerprint", "SHA256:abc"]), PlatformSshCommand::TrustHost { .. }));
     }
 }
