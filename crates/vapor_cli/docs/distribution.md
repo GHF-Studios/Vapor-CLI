@@ -85,20 +85,21 @@ payload is split by the manifest-declared Steam depot includes:
 - `linux/` contains Linux runtime files: selected Linux `bin/<target>/`
   application binaries including `vapor`, `vapor-entrypoint`,
   `vapor-installer`, `vapor-gui` (all GUI modes), `vapor-client-service`,
-  and `vapor-ide-host`, plus `libsteam_api.so`, `bin/vapor-launch.sh`, and the
+  `vapor-steam-provider`, and `vapor-ide-host`, plus `libsteam_api.so`,
+  `bin/vapor-launch.sh`, and the
   Linux default Packagepack binary.
 - `windows/` contains Windows runtime files: selected Windows `bin/<target>/`
   application binaries including `vapor.exe`, `vapor-entrypoint.exe`,
   `vapor-installer.exe`, `vapor-gui.exe` (all GUI modes),
-  `vapor-client-service.exe`, and `vapor-ide-host.exe`, including
-  `steam_api64.dll` and other required Windows
+  `vapor-client-service.exe`, `vapor-steam-provider.exe`, and
+  `vapor-ide-host.exe`, including `steam_api64.dll` and other required Windows
   runtime DLLs, plus `bin/vapor-launch.cmd` and the Windows default Packagepack
   binary.
 
-The service owns the Steamworks native library metadata and runtime packaging
-rule. `vapor-client-service` and `vapor` embed a relative loader path on Linux;
-the service resolves its sibling DLL on Windows. Installer launches without requiring the shared
-service so recovery remains available when service startup fails.
+Only `vapor-steam-provider` owns the Steamworks native library dependency and
+runtime packaging rule. The standalone CLI, Client Service, and Installer do
+not load Steamworks at startup. Installer launches without requiring the shared
+service or Steam provider so recovery remains available when either is missing.
 
 Source repositories, Cargo build targets, Cargo registries, Git checkouts,
 Steam authentication, installer logs, generated Vapor User Data, and SteamPipe
@@ -205,10 +206,9 @@ target-specific app or content payloads; Vapor itself, engines, games, tools,
 and dynamic libraries all need runtime outputs staged per supported target.
 
 The publish preflight requires Vapor User Data Rust/Cargo and cross-build tooling for
-the release matrix, Vapor-managed Git for explicit Git-backed workflows, and
-SteamCMD for real upload. An operator-linked Git provider is an explicit
-override; host PATH discovery is not a release bootstrap path. Player-mode and
-developer-mode setup are owned by app-root tools under
+the release matrix, compatible system Git for explicit Git-backed workflows,
+and SteamCMD for real upload. Vapor resolves Git from `PATH` and leaves system
+installation to the host package manager. Player-mode and developer-mode setup are owned by app-root tools under
 `<app-root>/resources/vapor/tools/`.
 
 The root source owns the tool payload under `resources/vapor/tools`; root

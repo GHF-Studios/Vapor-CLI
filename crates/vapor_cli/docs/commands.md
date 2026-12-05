@@ -6,7 +6,7 @@ context and command authority after the app root has been prepared by
 Vapor Installer. Host-level direct facades are limited to explicit automation
 entrypoints: `source`, `metadata`, `installation`, `cleanup`, `binaries`,
 `libraries`, `launch`, `content`, `root`, `snapshot`, `script run`, `provider`,
-and `diagnostics`.
+`actions`, and `diagnostics`.
 
 Repeatable automation should live in
 `resources/vapor/vapor-scripts/NAME.vapor` and run through `vapor script run
@@ -14,6 +14,31 @@ NAME`, which executes the same command grammar against a Vapor shell session
 state. Use `vapor --startup-script NAME` to enter the interactive shell, run a
 source or app-root script, and keep the shell open.
 Real Steam uploads and real IDE repair remain manual interactive-shell actions.
+
+## Developer setup inventory and profile
+
+```text
+vapor setup inspect [--json]
+vapor setup export --output PATH [--portable]
+vapor setup restore --profile PATH [--super-workspace PATH]
+```
+
+`inspect` reports the current machine's effective roots, sources, tool readiness,
+and integrations. The default `export` format is the same host-specific
+inventory and contains local paths. `--portable` writes a host-independent
+desired-state profile with committed repository/submodule pins and relative
+source identities; it excludes dirty file contents, credentials, and machine
+paths. It marks Cargo build outputs as non-transferable. `restore` validates
+the profile first, clones only missing top-level repositories through
+compatible system Git at the declared commits, and initializes and verifies their
+submodules. Existing checkout paths are preserved without reset or overwrite.
+It then registers the Superworkspace and sources, reconciles the recorded
+Developer role and RustRover project settings, and reports host-specific runner
+reauthorization separately. GitHub credentials, runner credentials, and
+uncommitted source edits are never copied from the profile.
+Restore currently accepts Developer profiles only; it checks for compatible
+system Git, reconciles Vapor-managed tools, then uses that system Git through
+Vapor's provider to retrieve source.
 
 Host-level launches may add `--send-diagnostics` to capture the run into the
 app-local diagnostics directory. This is private-test tooling, not public
@@ -159,26 +184,61 @@ data/diagnostics/
 
 ### `provider git status`
 
-Show the developer Git provider Vapor Shell will use for explicit Git-backed
-commands.
+Show which compatible system Git Vapor found on `PATH`, or the system-wide
+package-manager guidance when Git is missing or too old.
 
-### `provider git link PATH`
+Run Git through Vapor's detected system executable. Vapor passes arguments and
+standard streams through to that executable, mapping a successful Git exit to
+success and a failing exit to a Vapor command failure. Developer setup requires
+Git 2.30.0 or newer; Vapor never downloads, builds, activates, upgrades, or
+removes it. Installation and removal remain the host package manager's
+responsibility.
 
-Persist an explicit operator-selected Git executable path under Vapor User
-Data. Vapor validates the executable with `git --version` before saving it.
+## GitHub Actions runner bridge
 
-### `provider git clear`
+### `actions authorize`
 
-Remove the persisted explicit Git path. `VAPOR_GIT` or the Vapor-managed Git
-installation may still resolve Git after this.
+Start GitHub Device Flow for the private Vapor Actions Bridge App. Enter the
+one-time code at the displayed GitHub URL. The rotating refresh token is stored
+under Vapor User Data (`integrations/github-actions/authorization.json`); on
+Windows it is protected with the current user's DPAPI key, and on Linux the
+directory and file are owner-only. No token is printed.
 
-Run Git through Vapor's resolved developer Git provider. Vapor passes arguments
-and standard streams through to the selected executable, mapping a successful
-Git exit to success and a failing exit to a Vapor command failure. This is the
-provider boundary for Vapor-owned source operations. Resolution order is an
-explicit `VAPOR_GIT` override, an operator-linked executable, then Git
-provisioned under Vapor User Data. Vapor does not silently select host PATH or
-common-location Git.
+### `actions status`
+
+Report local authorization state, this device's runner lifecycle, and (when
+authorized) registered runners for `GHF-Studios/Vapor-Client`.
+
+### `actions forget`
+
+Remove the local refresh token only. It does not revoke the GitHub App
+installation or remove any runner registered with GitHub. Remove the local
+runner before forgetting authorization if the runner has been registered.
+
+### `actions install-runner`
+
+Download the pinned GitHub Actions runner v2.338.2 for this Linux x64 or
+Windows x64 host, verify its published SHA-256, safely extract it, and stage it
+under `integrations/github-actions/tools/runner`. This does not register or
+start the runner.
+
+### `actions enable-runner`
+
+Register this device with the repository-scoped Vapor Actions Bridge and start
+the runner as a per-user background service/task. Linux uses systemd's user
+manager; Windows uses a current-user logon task. No administrator service is
+installed. The listener remains available while that user session is active.
+
+### `actions disable-runner`
+
+Stop and disable the per-user listener while retaining its repository
+registration, configuration, and runner files for a later enable.
+
+### `actions remove-runner`
+
+Stop the listener, unregister this exact device from the repository, and remove
+the isolated runner directory and Vapor runner-state file. Developer tools,
+source checkouts, Cargo targets, and GitHub authorization are retained.
 
 ## Platform SSH requests
 
@@ -338,7 +398,9 @@ number of indexed sources.
 
 Open a Vapor source root by registered name or path. A path is resolved,
 validated, added to the app-local source registry, and persisted as the active
-source for later shell launches.
+source for later shell launches. If a registered short name or identity maps to
+multiple local roots, Vapor reports each matching path and requires an explicit
+path instead of silently choosing one.
 
 The active source must be outside the installed app root. Once opened,
 source-backed workflows are confined to that source root.
@@ -406,22 +468,12 @@ status, and the state of the files Vapor manages.
 
 ### `ide repair [--dry-run]`
 
-Write project-local IDE settings for the active source root so RustRover can
-see Vapor-owned Rust/Cargo in User Data and routed Cargo workspaces.
-
-The current first pass manages only files under the selected source root's
-`.idea` directory:
-
-- `.idea/cargoProjects.xml` for routed Cargo workspace manifests;
-- `.idea/rust.xml` for the Rust/Cargo path and stdlib source path when
-  packaged;
-- `.idea/vapor.xml` for app-root identity, Vapor User Data Cargo/rustup homes, Cargo,
-  rustc, rustup, Git, and source identity metadata.
-
-`--dry-run` previews which project-local files would be written without
-changing them. Real IDE repair must be typed manually in the interactive shell;
-scripts may run `ide status` and `ide repair --dry-run`, but not real
-`ide repair`.
+Reconcile RustRover through Vapor Core's shared Superworkspace plan.
+`ide status` inspects it; `ide repair --dry-run` reports changes without
+applying them; and `ide repair` applies the same plan. Core updates
+`.idea/workspace.xml`, `.idea/vcs.xml`, and Vapor-owned run configurations
+while preserving unrelated JetBrains state. It removes the obsolete generated
+`.idea/cargoProjects.xml` and `.idea/rust.xml` files after reconciliation.
 
 ## Application and depot workflows
 

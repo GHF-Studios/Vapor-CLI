@@ -373,25 +373,103 @@ fn resolve_source_target(state: &ShellState, source: &str) -> Result<PathBuf, St
     if candidate.exists() || source.contains('/') || source.contains('\\') || source == "." {
         return Ok(candidate);
     }
-    for root in registered_sources(state)? {
+    let sources = registered_sources(state)?;
+    let mut identities = Vec::with_capacity(sources.len());
+    for root in sources {
         let Ok(paths) = EnvironmentPaths::from_installation_and_source_path(
             state.installation().clone(),
             std::path::Path::new(&root),
         ) else {
             continue;
         };
-        let identity = paths.source().identity_id();
-        if identity == source || source_name(identity) == source {
-            return Ok(PathBuf::from(root));
-        }
+        identities.push((root, paths.source().identity_id().to_owned()));
+    }
+    if let Some(root) = resolve_registered_source_match(source, &identities)? {
+        return Ok(root);
     }
     Err(format!(
         "unknown Vapor source '{source}'\nhelp: add it with `vapor source add PATH`, or open by path"
     ))
 }
 
+fn resolve_registered_source_match(
+    source: &str,
+    registered: &[(String, String)],
+) -> Result<Option<PathBuf>, String> {
+    let mut roots = registered
+        .iter()
+        .filter(|(_, identity)| identity == source || source_name(identity) == source)
+        .map(|(root, _)| root.as_str())
+        .collect::<Vec<_>>();
+    roots.sort_unstable();
+    roots.dedup();
+
+    match roots.as_slice() {
+        [] => Ok(None),
+        [root] => Ok(Some(PathBuf::from(root))),
+        _ => Err(format!(
+            "Vapor source '{source}' matches multiple saved sources\nhelp: open one by path with `source open PATH`\n{}",
+            roots
+                .iter()
+                .map(|root| format!("  {root}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )),
+    }
+}
+
 fn source_name(identity: &str) -> &str {
     identity.rsplit('/').next().unwrap_or(identity)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_registered_source_match;
+    use std::path::PathBuf;
+
+    #[test]
+    fn resolves_a_unique_registered_source_name() {
+        let sources = vec![
+            (
+                "/home/user/Vapor/sources/Vapor-CLI".to_owned(),
+                "ghf-studios/vapor-cli".to_owned(),
+            ),
+            (
+                "/home/user/Vapor/sources/Loo-Cast".to_owned(),
+                "ghf-studios/loo-cast".to_owned(),
+            ),
+        ];
+
+        let resolved = resolve_registered_source_match("vapor-cli", &sources)
+            .expect("unique source name resolves")
+            .expect("source exists");
+
+        assert_eq!(
+            resolved,
+            PathBuf::from("/home/user/Vapor/sources/Vapor-CLI")
+        );
+    }
+
+    #[test]
+    fn rejects_ambiguous_source_name_and_lists_paths() {
+        let sources = vec![
+            (
+                "/home/user/Vapor/sources/Loo-Cast".to_owned(),
+                "ghf-studios/loo-cast".to_owned(),
+            ),
+            (
+                "/home/user/Vapor/sources/Vapor-Client".to_owned(),
+                "ghf-studios/loo-cast".to_owned(),
+            ),
+        ];
+
+        let error = resolve_registered_source_match("loo-cast", &sources)
+            .expect_err("duplicate identity must be disambiguated by path");
+
+        assert!(error.contains("/home/user/Vapor/sources/Loo-Cast"));
+        assert!(error.contains("/home/user/Vapor/sources/Vapor-Client"));
+        assert!(error.contains("source open PATH"));
+    }
 }
 
 pub(crate) fn active_source_root(state: &ShellState) -> Result<Option<PathBuf>, String> {

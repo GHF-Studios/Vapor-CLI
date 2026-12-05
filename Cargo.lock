@@ -1001,12 +1001,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "paste"
-version = "1.0.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
-
-[[package]]
 name = "pathdiff"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1486,24 +1480,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
-name = "steamworks"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ff29921f6a7e8c85b0c971ec3c42002b9f535e3b8f4358cb22911d43709739a"
-dependencies = [
- "bitflags",
- "paste",
- "steamworks-sys",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "steamworks-sys"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae139f051204a4af015d4f0ed3a1f7a51020d03a44c7cf249168c543d88131e9"
-
-[[package]]
 name = "strip-ansi-escapes"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1968,6 +1944,8 @@ dependencies = [
  "vapor_client_provider",
  "vapor_core",
  "vapor_steam",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
@@ -2081,7 +2059,9 @@ dependencies = [
 name = "vapor_steam"
 version = "0.5.0"
 dependencies = [
- "steamworks",
+ "serde",
+ "serde_json",
+ "vapor_core",
 ]
 
 [[package]]

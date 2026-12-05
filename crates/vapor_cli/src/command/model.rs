@@ -179,6 +179,20 @@ pub enum ShellCommand {
         command: PlatformCommand,
     },
 
+    /// Inspect, export, or restore this Developer setup.
+    Setup {
+        /// Setup profile operation.
+        #[command(subcommand)]
+        command: SetupCommand,
+    },
+
+    /// Authorize and manage Vapor's optional GitHub Actions runner bridge.
+    Actions {
+        /// Local GitHub Actions bridge operation.
+        #[command(subcommand)]
+        command: ActionsBridgeCommand,
+    },
+
     /// Open or inspect tools managed by the pinned Vapor toolchain.
     Toolchain {
         /// Toolchain operation.
@@ -216,6 +230,8 @@ impl ShellCommand {
                 | Self::Binaries
                 | Self::Libraries
                 | Self::Provider { .. }
+                | Self::Actions { .. }
+                | Self::Setup { .. }
                 | Self::Sdk { .. }
                 | Self::Diagnostics { .. }
         )
@@ -435,6 +451,26 @@ pub enum PlatformSshCapability {
     HostAdmin,
 }
 
+/// Local authorization and repository runner management for GitHub Actions.
+#[derive(Debug, Subcommand)]
+pub enum ActionsBridgeCommand {
+    /// Authorize Vapor through the GitHub App Device Flow.
+    Authorize,
+    /// Show local authorization and registered runner state.
+    Status,
+    /// Forget the locally stored rotating authorization token.
+    #[command(name = "forget", alias = "forget-authorization")]
+    ForgetAuthorization,
+    /// Download and verify the pinned local Actions runner without registering it.
+    InstallRunner,
+    /// Register and start this host's per-user Actions runner.
+    EnableRunner,
+    /// Stop the runner service while retaining registration and installed files.
+    DisableRunner,
+    /// Unregister this host and remove only its Vapor-managed runner files.
+    RemoveRunner,
+}
+
 impl PlatformSshCapability {
     pub(crate) fn as_api_value(self) -> &'static str {
         match self {
@@ -507,7 +543,7 @@ pub enum DiagnosticsCommand {
 /// External developer provider operations.
 #[derive(Debug, Subcommand)]
 pub enum ProviderCommand {
-    /// Inspect or link the developer Git provider.
+    /// Inspect and run the host-installed developer Git provider.
     Git {
         /// Git provider operation.
         #[command(subcommand)]
@@ -518,17 +554,9 @@ pub enum ProviderCommand {
 /// Developer Git provider operations.
 #[derive(Debug, Subcommand)]
 pub enum GitProviderCommand {
-    /// Report how Git is currently resolved.
+    /// Report how system Git is currently resolved.
     Status,
-    /// Persist an explicit Git executable path.
-    Link {
-        /// Git executable path.
-        #[arg(value_name = "PATH")]
-        path: PathBuf,
-    },
-    /// Remove the persisted Git executable path.
-    Clear,
-    /// Run a Git command through Vapor's resolved provider.
+    /// Run a Git command through the system provider Vapor detected on PATH.
     Run {
         /// Git arguments. Use `--` before this list to pass Git options unchanged.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
@@ -954,6 +982,35 @@ pub enum ScriptCommand {
     },
 }
 
+/// Inspect, export, or restore a Developer setup profile.
+#[derive(Debug, Subcommand)]
+pub enum SetupCommand {
+    /// Show the current setup, including any incomplete or missing pieces.
+    Inspect {
+        /// Print the serializable profile as JSON to standard output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export a secret-free JSON profile to an explicitly chosen file.
+    Export {
+        /// Destination file for the exported JSON profile.
+        #[arg(long, value_name = "PATH")]
+        output: PathBuf,
+        /// Export a host-independent desired-state profile for future restore.
+        #[arg(long)]
+        portable: bool,
+    },
+    /// Restore a portable Developer setup into missing source paths.
+    Restore {
+        /// Portable profile previously produced by `setup export --portable`.
+        #[arg(long, value_name = "PATH")]
+        profile: PathBuf,
+        /// Override the canonical Superworkspace destination.
+        #[arg(long, value_name = "PATH")]
+        super_workspace: Option<PathBuf>,
+    },
+}
+
 #[cfg(test)]
 mod platform_ssh_parse_tests {
     use super::{PlatformCommand, PlatformSshCapability, PlatformSshCommand, ShellCommand};
@@ -1033,21 +1090,193 @@ mod platform_ssh_parse_tests {
 
     #[test]
     fn status_accepts_an_optional_request_id() {
-        assert!(matches!(request(&["vapor", "platform", "ssh", "status"]), PlatformSshCommand::Status { request_id: None }));
-        assert!(matches!(request(&["vapor", "platform", "ssh", "status", "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190"]), PlatformSshCommand::Status { request_id: Some(_) }));
+        assert!(matches!(
+            request(&["vapor", "platform", "ssh", "status"]),
+            PlatformSshCommand::Status { request_id: None }
+        ));
+        assert!(matches!(
+            request(&[
+                "vapor",
+                "platform",
+                "ssh",
+                "status",
+                "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190"
+            ]),
+            PlatformSshCommand::Status {
+                request_id: Some(_)
+            }
+        ));
     }
 
     #[test]
     fn exec_preserves_arguments_after_the_separator() {
-        match request(&["vapor", "platform", "ssh", "exec", "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190", "--", "printf", "hello world", "--literal"]) {
-            PlatformSshCommand::Exec { command, .. } => assert_eq!(command, ["printf", "hello world", "--literal"]),
+        match request(&[
+            "vapor",
+            "platform",
+            "ssh",
+            "exec",
+            "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190",
+            "--",
+            "printf",
+            "hello world",
+            "--literal",
+        ]) {
+            PlatformSshCommand::Exec { command, .. } => {
+                assert_eq!(command, ["printf", "hello world", "--literal"])
+            }
             other => panic!("expected SSH exec command, got {other:?}"),
         }
     }
 
     #[test]
     fn connect_and_explicit_host_trust_parse() {
-        assert!(matches!(request(&["vapor", "platform", "ssh", "connect", "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190"]), PlatformSshCommand::Connect { .. }));
-        assert!(matches!(request(&["vapor", "platform", "ssh", "trust-host", "--fingerprint", "SHA256:abc"]), PlatformSshCommand::TrustHost { .. }));
+        assert!(matches!(
+            request(&[
+                "vapor",
+                "platform",
+                "ssh",
+                "connect",
+                "d9e256e7-8bbe-4c7e-be5d-2d11b5e2e190"
+            ]),
+            PlatformSshCommand::Connect { .. }
+        ));
+        assert!(matches!(
+            request(&[
+                "vapor",
+                "platform",
+                "ssh",
+                "trust-host",
+                "--fingerprint",
+                "SHA256:abc"
+            ]),
+            PlatformSshCommand::TrustHost { .. }
+        ));
+    }
+}
+
+#[cfg(test)]
+mod actions_bridge_parse_tests {
+    use super::{ActionsBridgeCommand, ShellCommand};
+    use clap::Parser;
+
+    fn parse(args: &[&str]) -> ActionsBridgeCommand {
+        match ShellCommand::try_parse_from(args).expect("valid Actions bridge command") {
+            ShellCommand::Actions { command } => command,
+            other => panic!("expected Actions bridge command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn exposes_authorize_status_and_forget_operations() {
+        assert!(matches!(
+            parse(&["vapor", "actions", "authorize"]),
+            ActionsBridgeCommand::Authorize
+        ));
+        assert!(matches!(
+            parse(&["vapor", "actions", "status"]),
+            ActionsBridgeCommand::Status
+        ));
+        assert!(matches!(
+            parse(&["vapor", "actions", "forget"]),
+            ActionsBridgeCommand::ForgetAuthorization
+        ));
+        assert!(matches!(
+            parse(&["vapor", "actions", "install-runner"]),
+            ActionsBridgeCommand::InstallRunner
+        ));
+        assert!(matches!(
+            parse(&["vapor", "actions", "enable-runner"]),
+            ActionsBridgeCommand::EnableRunner
+        ));
+        assert!(matches!(
+            parse(&["vapor", "actions", "disable-runner"]),
+            ActionsBridgeCommand::DisableRunner
+        ));
+        assert!(matches!(
+            parse(&["vapor", "actions", "remove-runner"]),
+            ActionsBridgeCommand::RemoveRunner
+        ));
+    }
+}
+
+#[cfg(test)]
+mod setup_profile_parse_tests {
+    use super::{SetupCommand, ShellCommand};
+    use clap::Parser;
+    use std::path::PathBuf;
+
+    #[test]
+    fn setup_inspect_supports_human_and_json_modes() {
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "setup", "inspect"]).unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::Inspect { json: false }
+            }
+        ));
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "setup", "inspect", "--json"]).unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::Inspect { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn setup_export_requires_an_explicit_destination() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "setup",
+                "export",
+                "--output",
+                "developer-setup.json"
+            ])
+            .unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::Export {
+                    output,
+                    portable: false
+                }
+            } if output == PathBuf::from("developer-setup.json")
+        ));
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "setup",
+                "export",
+                "--output",
+                "portable.json",
+                "--portable"
+            ])
+            .unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::Export {
+                    output,
+                    portable: true
+                }
+            } if output == PathBuf::from("portable.json")
+        ));
+        assert!(ShellCommand::try_parse_from(["vapor", "setup", "export"]).is_err());
+    }
+
+    #[test]
+    fn setup_restore_requires_a_profile_and_accepts_superworkspace_override() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "setup",
+                "restore",
+                "--profile",
+                "developer.json",
+                "--super-workspace",
+                "Vapor"
+            ])
+            .unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::Restore { profile, super_workspace }
+            } if profile == PathBuf::from("developer.json")
+                && super_workspace == Some(PathBuf::from("Vapor"))
+        ));
+        assert!(ShellCommand::try_parse_from(["vapor", "setup", "restore"]).is_err());
     }
 }

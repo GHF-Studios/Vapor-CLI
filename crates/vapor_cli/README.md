@@ -50,8 +50,8 @@ repository. It is not the installed Vapor home or the installed product root.
 - [Cargo integration](docs/cargo-metadata.md): required Rust workspaces,
   authority boundaries, nested-workspace consequences, and derived metadata.
 - [Setup](docs/setup.md): explicit script-owned Vapor User Data installation of
-  SteamCMD and developer-mode Rust/Cargo tooling, plus Vapor-managed Git and
-  other controlled developer providers.
+  SteamCMD and developer-mode Rust/Cargo tooling, with host Git as a system
+  prerequisite.
 - [Distribution](docs/distribution.md): allowlisted staging, exclusions, docs,
   launch entrypoints/scripts, SteamPipe templates, and smoke validation.
 - [Steam development](docs/steam-development.md): root publish previews, manual

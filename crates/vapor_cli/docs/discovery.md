@@ -9,14 +9,18 @@ source, and managed products. They have different owners and lifecycles.
    `active.version`.
 2. **Vapor User Data** owns mutable toolchains, Cargo home and build outputs,
    configuration, state, logs, caches, downloads, and generated output. Linux
-   uses `~/Vapor/user-data`; Windows uses `%USERPROFILE%\Vapor\user-data`.
-   `~/Vapor` is also the canonical Superworkspace and contains `sources/`;
-   mutable Vapor state is isolated under `user-data/`.
+   uses `$XDG_DATA_HOME/vapor` when `XDG_DATA_HOME` is absolute, otherwise
+   `~/.local/share/vapor`; Windows uses `%LOCALAPPDATA%\Vapor`. An absolute
+   `VAPOR_USER_DATA_ROOT` overrides the managed-data root. `XDG_CONFIG_HOME`
+   applies only to configuration stored in the XDG config area; it does not
+   relocate toolchains, Cargo state, or build outputs. Existing
+   `~/Vapor/user-data` contents remain in place and are not migrated by setup or
+   repair.
 3. **Vapor Superworkspace** owns source checkouts. The canonical development
    root is `~/Vapor` on Linux and `%USERPROFILE%\Vapor` on Windows, with
-   repositories under `sources/`. A `Superworkspace.vapor.toml` marker
-   identifies the root. It remains independent from the versioned App Instance
-   and User Data even when its conventional name includes “Vapor.”
+    repositories under `sources/`. A `Superworkspace.vapor.toml` marker
+    identifies the root. It remains independent from the versioned App Instance
+    and managed User Data even when its conventional name includes “Vapor.”
 4. **Product root** is an external game or application installation explicitly
    managed by Vapor. Loo-Cast's Steam install is a Packagepack mount; it is not
    Vapor home and does not own Vapor tools, source, logs, or caches.
@@ -48,14 +52,16 @@ Superworkspace. Ordinary Vapor uninstall preserves User Data and authored
 source; explicit erase-all is a separate operation that removes registered
 Vapor-owned roots while preserving neighboring files.
 
-The current Core still exposes a legacy `sources_root()` inside the App
-Instance and uses it as a special allowed source location. That compatibility
-path does not define the canonical Superworkspace. Default Developer bootstrap,
-source migration, and erase-all must converge on the registered
-`~/Vapor/sources` or `%USERPROFILE%\Vapor\sources` root without putting
-checkouts inside an immutable App Instance or silently orphaning existing
-source registrations. This boundary remains an integration item until the
-Core and Installer paths prove it.
+Core resolves the Superworkspace from its registered source location; its
+`sources_root()` is the `sources` directory below that root, not a directory
+inside an immutable App Instance. The canonical defaults are
+`~/Vapor/sources` and `%USERPROFILE%\Vapor\sources`. Mutable managed tools,
+Cargo state, build outputs, and caches use Vapor User Data (`$XDG_DATA_HOME/vapor`
+or `~/.local/share/vapor` on Linux, `%LOCALAPPDATA%\Vapor` on Windows). The
+small legacy `~/Vapor/user-data` tree is distinct and remains supported only
+where existing user state is registered; it is not the default managed-data
+root. These resolver changes are implemented in source; native Windows and
+fresh-install behavior still require validation.
 
 ## Steam content mount
 

@@ -11,7 +11,7 @@ use crate::{
     content,
     diagnostics::{self, UploadOptions},
     discovery::EnvironmentPaths,
-    documentation, git_provider, ide,
+    documentation, git_provider,
     metadata::{ResolvedMetadata, ValidationPlan},
     state::ShellState,
     workflow::{CargoWorkflow, ProjectSelection, host_runtime_target},
@@ -29,7 +29,9 @@ mod journey_commands;
 mod model;
 mod platform_ssh;
 pub(crate) use platform_ssh::execute as execute_platform_ssh;
+mod actions_bridge;
 mod root_commands;
+mod setup_profile;
 mod snapshot_commands;
 mod source_commands;
 pub use model::*;
@@ -92,6 +94,10 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
         },
         ShellCommand::Client { command } => client_commands::execute_client(command)?,
         ShellCommand::Platform { command } => platform_ssh::execute(command)?,
+        ShellCommand::Setup { command } => setup_profile::execute(command)?,
+        ShellCommand::Actions { command } => {
+            actions_bridge::execute(command, state.installation().user_data_root())?
+        }
         ShellCommand::Source { command } => source_commands::execute_source(command, state)?,
         ShellCommand::Installation => {
             println!("{}", state.installation().root().display());
@@ -166,13 +172,11 @@ fn execute_ide(command: IdeCommand, state: &ShellState) -> Result<(), String> {
     match command {
         IdeCommand::Status => {
             metadata.validate(&ValidationPlan::new("inspect IDE setup").workspace())?;
-            let status = ide::inspect(
-                state.active_paths()?,
-                metadata.workspace_manifest()?,
-                metadata.app_local_tools_status(),
-            )?;
-            print_ide_status(&status);
-            if status.complete() {
+            let (superworkspace, toolchain, source_root) = ide_context(state)?;
+            let status = vapor_core::inspect_ide(&superworkspace, &toolchain)
+                .map_err(|error| error.to_string())?;
+            print_ide_status(&status, &source_root);
+            if status.is_current() {
                 println!("hint: IDE settings are current; next run `validate`");
             } else {
                 println!("hint: preview project-local IDE repair with `ide repair --dry-run`");
@@ -184,30 +188,33 @@ fn execute_ide(command: IdeCommand, state: &ShellState) -> Result<(), String> {
                     .app_local_tools(&[AppToolRequirement::Rust])
                     .workspace(),
             )?;
-            let report = if dry_run {
-                ide::preview(
-                    state.active_paths()?,
-                    metadata.workspace_manifest()?,
-                    metadata.app_local_tools_status(),
-                )?
+            let (superworkspace, toolchain, source_root) = ide_context(state)?;
+            let (status, changed) = if dry_run {
+                let status = vapor_core::inspect_ide(&superworkspace, &toolchain)
+                    .map_err(|error| error.to_string())?;
+                let changed = status
+                    .files
+                    .iter()
+                    .filter(|file| file.state != vapor_core::IdeFileState::Current)
+                    .map(|file| file.path.clone())
+                    .collect::<Vec<_>>();
+                (status, changed)
             } else {
-                ide::repair(
-                    state.active_paths()?,
-                    metadata.workspace_manifest()?,
-                    metadata.app_local_tools_status(),
-                )?
+                let report = vapor_core::repair_ide(&superworkspace, &toolchain)
+                    .map_err(|error| error.to_string())?;
+                (report.status, report.changed)
             };
-            print_ide_status(report.status());
-            if report.written().is_empty() {
+            print_ide_status(&status, &source_root);
+            if changed.is_empty() {
                 println!(
                     "{}: IDE settings are already current",
                     if dry_run { "dry-run" } else { "repair" }
                 );
             } else {
-                for path in report.written() {
+                for path in &changed {
                     println!(
                         "{}: {}",
-                        if dry_run { "would write" } else { "wrote" },
+                        if dry_run { "would change" } else { "changed" },
                         path.display()
                     );
                 }
@@ -223,24 +230,32 @@ fn execute_ide(command: IdeCommand, state: &ShellState) -> Result<(), String> {
     Ok(())
 }
 
-fn print_ide_status(status: &ide::IdeStatus) {
-    println!("IDE project root: {}", status.project_root().display());
-    println!("source root: {}", status.source_root().display());
-    println!("IDE directory: {}", status.idea_dir().display());
-    println!("Rust/Cargo bin: {}", status.rust_bin().display());
-    match status.stdlib_source() {
+fn ide_context(
+    state: &ShellState,
+) -> Result<(vapor_core::VaporSuperworkspace, vapor_core::ManagedToolchain, PathBuf), String> {
+    let source_root = state.active_paths()?.source().root().to_path_buf();
+    let superworkspace = vapor_core::VaporSuperworkspace::discover_from(&source_root)
+        .map_err(|error| error.to_string())?;
+    let installation =
+        vapor_core::VaporInstallation::discover().map_err(|error| error.to_string())?;
+    let toolchain = vapor_core::ManagedToolchain::discover_for_installation(&installation)
+        .map_err(|error| error.to_string())?;
+    Ok((superworkspace, toolchain, source_root))
+}
+
+fn print_ide_status(status: &vapor_core::IdeStatus, source_root: &std::path::Path) {
+    println!("IDE project root: {}", status.project_root.display());
+    println!("source root: {}", source_root.display());
+    println!("IDE directory: {}", status.idea_root.display());
+    println!("Rust/Cargo bin: {}", status.toolchain_home.display());
+    match status.stdlib_source.as_deref() {
         Some(path) => println!("Rust standard library source: {}", path.display()),
         None => println!(
             "Rust standard library source: missing\nhint: include rust-src in the app-local Rust package for full IDE indexing"
         ),
     }
-    for file in status.files() {
-        let state = match file.state() {
-            ide::IdeFileState::Missing => "missing",
-            ide::IdeFileState::Outdated => "outdated",
-            ide::IdeFileState::Current => "current",
-        };
-        println!("{state}: {}", file.path().display());
+    for file in &status.files {
+        println!("{}: {}", file.state, file.path.display());
     }
 }
 
@@ -496,57 +511,26 @@ fn execute_provider(command: ProviderCommand, state: &ShellState) -> Result<(), 
     }
 }
 
-fn execute_git_provider(command: GitProviderCommand, state: &ShellState) -> Result<(), String> {
+fn execute_git_provider(command: GitProviderCommand, _state: &ShellState) -> Result<(), String> {
     match command {
         GitProviderCommand::Status => {
-            println!("Git Provider");
+            println!("System Git");
             println!();
-            match git_provider::linked_path(state.installation())? {
-                Some(path) => println!("Linked path: {}", path.display()),
-                None => println!("Linked path: none"),
-            }
-            match git_provider::resolve(state.installation()) {
+            match git_provider::resolve() {
                 Ok(provider) => {
                     println!("Status: ready");
                     println!("Path: {}", provider.path().display());
-                    println!("Source: {}", provider.source().label());
+                    println!("Version: {}", provider.version());
                 }
                 Err(error) => {
-                    println!("Status: not configured");
+                    println!("Status: missing or incompatible");
                     println!("Error: {error}");
-                    println!();
-                    println!("Next");
-                    println!("  provider git link /path/to/git");
                 }
             }
             Ok(())
         }
-        GitProviderCommand::Link { path } => {
-            let provider = git_provider::link(state.installation(), &path)?;
-            println!("Git Provider");
-            println!();
-            println!("Status: linked");
-            println!("Path: {}", provider.path().display());
-            Ok(())
-        }
-        GitProviderCommand::Clear => {
-            let removed = git_provider::clear(state.installation())?;
-            println!("Git Provider");
-            println!();
-            println!(
-                "Status: {}",
-                if removed {
-                    "linked path cleared"
-                } else {
-                    "no linked path was set"
-                }
-            );
-            println!("Next");
-            println!("  provider git status");
-            Ok(())
-        }
         GitProviderCommand::Run { args } => {
-            let provider = git_provider::resolve(state.installation())?;
+            let provider = git_provider::resolve()?;
             let status = provider.run(&args)?;
             if status.success() {
                 Ok(())
