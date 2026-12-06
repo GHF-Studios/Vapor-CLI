@@ -38,6 +38,12 @@ source edits are never copied from the profile.
 Restore currently accepts Developer profiles only; it checks for compatible
 system Git, reconciles Vapor-managed tools, then uses that system Git through
 Vapor's provider to retrieve source.
+When a portable profile records a Rust toolchain pin, restore requires the
+active Vapor installation to declare the exact same channel, version, and
+date before it creates source paths, clones repositories, or installs tools.
+Install the matching Vapor release first if this preflight fails. Other
+managed-tool versions are still reconciled under the running release's current
+provider policy and any observed differences are reported after restore.
 
 Host-level launches may add `--send-diagnostics` to capture the run into the
 app-local diagnostics directory. This is private-test tooling, not public
