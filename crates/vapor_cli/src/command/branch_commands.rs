@@ -1332,7 +1332,12 @@ fn commit_selected_paths(
         }
     }
 
-    let unstaged = git_for_repository_with_paths(git, root, ["diff", "--quiet"], paths)?;
+    let unstaged = git_for_repository_with_paths(
+        git,
+        root,
+        ["diff", "--quiet", "--ignore-submodules=dirty"],
+        paths,
+    )?;
     match unstaged.status.code() {
         Some(0) => {}
         Some(1) => {
@@ -3729,6 +3734,82 @@ mod tests {
         let staged = super::git_for_repository(&git, &root, ["diff", "--cached", "--name-only"])
             .expect("inspect remaining staged paths");
         assert_eq!(String::from_utf8_lossy(&staged.stdout).trim(), "extra.txt");
+        fs::remove_dir_all(root).expect("remove repository fixture");
+    }
+
+    #[test]
+    fn path_scoped_commit_accepts_staged_gitlink_with_dirty_child_files() {
+        let (root, git) = initialized_git_repo();
+        let child = root.join("nested-repo");
+        fs::create_dir_all(&child).expect("create nested repository");
+        assert!(
+            super::git_for_repository(&git, &child, ["init", "--initial-branch=main"])
+                .expect("initialize nested repository")
+                .status
+                .success()
+        );
+        for (key, value) in [
+            ("user.name", "Vapor Test"),
+            ("user.email", "vapor-test@example.invalid"),
+        ] {
+            assert!(
+                super::git_for_repository(&git, &child, ["config", key, value])
+                    .expect("configure nested repository identity")
+                    .status
+                    .success()
+            );
+        }
+        fs::write(child.join("README.md"), "nested initial\n")
+            .expect("write nested repository file");
+        assert!(
+            super::git_for_repository(&git, &child, ["add", "README.md"])
+                .expect("stage nested repository file")
+                .status
+                .success()
+        );
+        assert!(
+            super::git_for_repository(&git, &child, ["commit", "-m", "nested initial"])
+                .expect("commit nested repository file")
+                .status
+                .success()
+        );
+        let child_head = super::git_for_repository(&git, &child, ["rev-parse", "HEAD"])
+            .expect("read nested repository head");
+        assert!(child_head.status.success());
+        let child_head = String::from_utf8_lossy(&child_head.stdout).trim().to_owned();
+        let cache_info = format!("160000,{child_head},nested-repo");
+        assert!(
+            super::git_for_repository(&git, &root, ["update-index", "--add", "--cacheinfo", &cache_info])
+                .expect("stage nested repository gitlink")
+                .status
+                .success()
+        );
+
+        fs::write(child.join("README.md"), "preserve this uncommitted edit\n")
+            .expect("make nested repository dirty");
+
+        commit_selected_paths(
+            &git,
+            &root,
+            "update nested repository pointer",
+            &["nested-repo".to_owned()],
+        )
+        .expect("commit the staged gitlink without consuming child edits");
+
+        let committed_gitlink =
+            super::git_for_repository(&git, &root, ["ls-tree", "HEAD", "nested-repo"])
+                .expect("inspect committed gitlink");
+        assert!(committed_gitlink.status.success());
+        assert!(String::from_utf8_lossy(&committed_gitlink.stdout)
+            .contains(&format!("160000 commit {child_head}\tnested-repo")));
+        assert_eq!(
+            fs::read_to_string(child.join("README.md")).expect("read preserved child edit"),
+            "preserve this uncommitted edit\n"
+        );
+        let child_status =
+            super::git_for_repository(&git, &child, ["status", "--porcelain"])
+                .expect("inspect preserved nested edits");
+        assert!(String::from_utf8_lossy(&child_status.stdout).contains(" M README.md"));
         fs::remove_dir_all(root).expect("remove repository fixture");
     }
 
