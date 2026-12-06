@@ -6,7 +6,7 @@ context and command authority after the app root has been prepared by
 Vapor Installer. Host-level direct facades are limited to explicit automation
 entrypoints: `source`, `metadata`, `installation`, `cleanup`, `binaries`,
 `libraries`, `launch`, `content`, `root`, `snapshot`, `script run`, `provider`,
-`actions`, and `diagnostics`.
+`branch`, and `diagnostics`.
 
 Repeatable automation should live in
 `resources/vapor/vapor-scripts/NAME.vapor` and run through `vapor script run
@@ -32,10 +32,9 @@ paths. It marks Cargo build outputs as non-transferable. `restore` validates
 the profile first, clones only missing top-level repositories through
 compatible system Git at the declared commits, and initializes and verifies their
 submodules. Existing checkout paths are preserved without reset or overwrite.
-It then registers the Superworkspace and sources, reconciles the recorded
-Developer role and RustRover project settings, and reports host-specific runner
-reauthorization separately. GitHub credentials, runner credentials, and
-uncommitted source edits are never copied from the profile.
+It then registers the Superworkspace and sources and reconciles the recorded
+Developer role and RustRover project settings. Credentials and uncommitted
+source edits are never copied from the profile.
 Restore currently accepts Developer profiles only; it checks for compatible
 system Git, reconciles Vapor-managed tools, then uses that system Git through
 Vapor's provider to retrieve source.
@@ -194,52 +193,6 @@ Git 2.30.0 or newer; Vapor never downloads, builds, activates, upgrades, or
 removes it. Installation and removal remain the host package manager's
 responsibility.
 
-## GitHub Actions runner bridge
-
-### `actions authorize`
-
-Start GitHub Device Flow for the private Vapor Actions Bridge App. Enter the
-one-time code at the displayed GitHub URL. The rotating refresh token is stored
-under Vapor User Data (`integrations/github-actions/authorization.json`); on
-Windows it is protected with the current user's DPAPI key, and on Linux the
-directory and file are owner-only. No token is printed.
-
-### `actions status`
-
-Report local authorization state, this device's runner lifecycle, and (when
-authorized) registered runners for `GHF-Studios/Vapor-Client`.
-
-### `actions forget`
-
-Remove the local refresh token only. It does not revoke the GitHub App
-installation or remove any runner registered with GitHub. Remove the local
-runner before forgetting authorization if the runner has been registered.
-
-### `actions install-runner`
-
-Download the pinned GitHub Actions runner v2.338.2 for this Linux x64 or
-Windows x64 host, verify its published SHA-256, safely extract it, and stage it
-under `integrations/github-actions/tools/runner`. This does not register or
-start the runner.
-
-### `actions enable-runner`
-
-Register this device with the repository-scoped Vapor Actions Bridge and start
-the runner as a per-user background service/task. Linux uses systemd's user
-manager; Windows uses a current-user logon task. No administrator service is
-installed. The listener remains available while that user session is active.
-
-### `actions disable-runner`
-
-Stop and disable the per-user listener while retaining its repository
-registration, configuration, and runner files for a later enable.
-
-### `actions remove-runner`
-
-Stop the listener, unregister this exact device from the repository, and remove
-the isolated runner directory and Vapor runner-state file. Developer tools,
-source checkouts, Cargo targets, and GitHub authorization are retained.
-
 ## Platform SSH requests
 
 ### `platform ssh`
@@ -357,6 +310,249 @@ documentation, installed content, and source files.
 
 For each selected Cargo workspace, run formatting verification, `cargo check`,
 tests, strict Clippy, and strict Rustdoc.
+
+## Branch workflows
+
+### `branch status`
+
+Show the current branch, dirty or clean worktree state, configured upstream,
+and ahead/behind counts for every repository in Vapor's registered
+Superworkspace. The command uses Vapor's system-Git provider and only inspects
+repositories in Vapor's declared workspace graph. It does not change branches,
+files, remotes, or Git metadata. A repository that is unavailable is reported
+without hiding the other repositories.
+
+This is the read-only starting point for Vapor-managed branch workflows.
+Permanent and temporary branches are both supported; this command does not
+impose a repository-wide branch naming or retention policy.
+
+### `branch refresh --repository NAME --remote REMOTE`
+
+Explicitly contact one configured remote in one registered repository and
+refresh its remote-tracking branch refs. Vapor uses the configured remote
+alias, refuses missing or ambiguous fetch URLs and custom `upload-pack`, and
+does not expose the resolved URL in command arguments or errors. The refresh
+uses an explicit branch-only refspec: it does not fetch tags or submodules,
+prune stale tracking refs, write `FETCH_HEAD`, or run automatic maintenance.
+It leaves local branches, the current checkout, index, and worktree unchanged.
+Ordinary status and task commands remain offline and never refresh implicitly.
+
+### `branch changes [--repository NAME ...]`
+
+Show staged, unstaged, untracked, and conflicted paths across the registered
+Superworkspace. Repeat `--repository` to inspect a selected set; omit it to
+inspect every declared repository. Staged and unstaged sections include Git's
+short diff summary. Paths are escaped so unusual filenames do not create extra
+terminal lines. Unavailable repositories are reported individually. This
+command is read-only and does not fetch, stage, commit, or contact a remote.
+
+### `branch diff --repository NAME [--staged | --unstaged] [--path PATH ...]`
+
+Show the actual patch for staged and unstaged tracked changes in one registered
+repository. With neither selector, both sections are shown; choose one selector
+to show only that patch type. Repeat `--path` to narrow the output to literal
+repository-relative paths. Absolute paths, parent traversal, and duplicate
+paths are refused. External diff drivers and text conversion are disabled so
+the command stays read-only and does not execute configured diff helpers.
+Terminal control characters in patch contents are escaped before display.
+Untracked file contents are omitted; use `branch changes` to find those paths.
+No refs, index entries, or working-tree files change, and no remote is
+contacted.
+
+### `branch log --repository NAME [--branch BRANCH] [--limit COUNT]`
+
+Show recent commit subjects for the current commit or one existing local branch.
+The default limit is 20 and the allowed range is 1–100. Branch selection is
+restricted to an exact local branch ref; remote-tracking refs and arbitrary Git
+revision expressions are not accepted. Commit subject control characters are
+escaped before display. This is a local read-only command: it does not fetch or
+contact a remote.
+
+### `branch conflict show --repository NAME --path PATH`
+
+During a merge, show the base, integration-base (`ours`), and task-branch
+(`theirs`) versions of one exact unresolved path. Text sides up to 64 KiB are
+shown with terminal controls escaped. Binary, oversized, or non-UTF-8 sides
+are summarized rather than dumped. It changes no files or index entries.
+
+### `branch conflict resolve --repository NAME --path PATH --choice ours|theirs`
+
+Explicitly replace one unresolved path with the selected merge side and stage
+that choice. If the selected side deleted the path, Vapor stages the deletion.
+This discards any manual edits to that path, so use it only after reviewing
+`branch conflict show`. For a hand-edited resolution, edit the file and run
+`branch stage` for that exact conflict path.
+
+### `branch stage --repository NAME --path PATH [--path PATH ...]`
+
+Stage only the explicitly selected repository-relative paths in one registered
+repository. Paths are treated literally, and absolute paths, parent traversal,
+and duplicate selections are refused. Other staged and unstaged paths are left
+alone. During an active merge, staging is allowed only for exact unresolved
+conflict paths, so manual conflict resolution can be staged without permitting
+unrelated paths into the merge. Review the result with `branch changes` before
+committing.
+
+### `branch unstage --repository NAME --path PATH [--path PATH ...]`
+
+Remove only the selected paths from Git's staging area. Their working-tree
+contents remain untouched, including newly added files, which return to an
+unstaged state. Other staged paths are not changed.
+
+### `branch commit --repository NAME --message MESSAGE --path PATH [--path PATH ...]`
+
+Commit only explicitly selected paths that are already staged and have no
+additional unstaged edits. Every selected path must have staged changes, and
+untracked files under selected directories must be staged first. Vapor uses
+Git's path-limited commit behavior, so staged changes outside the selected
+paths remain staged for a later commit. This changes only local history; it
+does not push or contact a remote. The configured Git hooks, signing, and
+identity remain in effect.
+
+### `branch push preview --repository NAME --remote REMOTE --branch BRANCH`
+
+Contact one explicitly selected remote and preview one branch ref update from
+the checked-out local branch. The preview shows the local commit, destination
+ref, observed remote tip, commits to send, and whether the working tree has
+uncommitted changes. It uses an explicit refspec and a dry-run, rejects
+non-fast-forward updates, mirror remotes, and remotes with multiple push URLs,
+and does not print the remote URL. Preview requires the remote's single fetch
+and push URLs to resolve to the same endpoint, so it can observe and update
+one repository without placing a potentially credential-bearing URL in Git's
+process arguments. It also refuses configured push options, which could
+trigger server-side actions beyond the reviewed ref update. It never pushes
+tags or submodule refs. Preview skips the local pre-push hook; the confirmed
+push runs that hook once with the user's normal Git configuration. A
+successful preview prints a confirmation token. Custom remote upload-pack or
+receive-pack commands are refused so read and write operations use the standard
+transport for the same endpoint.
+
+### `branch push confirm --repository NAME --remote REMOTE --branch BRANCH --confirm-plan TOKEN`
+
+Recompute and compare the selected push plan, then push only that branch ref.
+If the local branch, remote destination, observed remote tip, or push policy
+changed since preview, the token is rejected. A lease tied to the observed
+remote tip prevents racing another remote update. The push uses the exact
+commit object shown in the preview, so a branch moving in the final instant
+cannot silently include a later commit. Non-fast-forward changes are never
+forced. Git's normal credentials, pre-push hook, and server policy remain
+active during the confirmed push. This does not create a pull request or push
+any other ref.
+
+### `branch task list`
+
+List Vapor task records saved under Vapor User Data. Each task connects a
+human-readable work ID to the explicitly selected Superworkspace repositories,
+their local branch, and the base branch/commit used to start it. The record is
+local to this Vapor installation and uses Superworkspace-relative repository
+names, so it contains no machine-specific absolute paths.
+
+### `branch task show ID`
+
+Compare a saved task with the current registered workspace. For each linked
+repository, Vapor reports whether the saved local branch and repository still
+exist, whether it is checked out, the current worktree's clean or dirty state,
+and how far it has moved ahead of or behind the recorded base commit. It also
+shows the saved branch's configured upstream and compares it with the local
+tracking ref, even when that branch is not checked out. These cached counts
+may be stale until you explicitly run `branch refresh`; a missing tracking ref
+is shown separately from a branch with no configured upstream. Task inspection
+is read-only and does not contact a remote or alter branch, worktree, or task
+state.
+
+### `branch task checkout ID --repository NAME`
+
+Return to the existing local branch linked to one saved task. The worktree
+must be clean, and no Git operation may be in progress. Vapor never creates a
+missing branch, fetches, or pushes. Git's no-overwrite-ignored-files check
+protects ignored local files; the command refuses if switching would replace
+one. If the task branch is already checked out, the command is a no-op.
+
+### `branch task preview ID [--repository NAME ...] [--strategy merge|ff-only]`
+
+Preview local integration for the branches saved in one Vapor task. With no
+`--repository`, Vapor previews every linked repository; repeated
+`--repository` values select a subset of those saved links. It reports whether
+each task branch is already integrated, can fast-forward, needs a merge
+commit, has conflicts, or is blocked. The default `merge` strategy uses a fast-forward when
+possible and allows a merge commit for clean divergence. `ff-only` refuses
+divergent history. A successful preview prints a confirmation token that
+fingerprints the task, selection, strategy, branch tips, and checkout state.
+Preview does not change refs, the index, or the working tree, and does not
+contact a remote. A divergent merge preview requires Git 2.38 or newer; the
+overall system-Git minimum remains 2.30, and fast-forward previews still work
+on older supported Git versions. Git may write unreachable tree objects while
+preflighting a divergent merge.
+
+### `branch task integrate ID --confirm-plan TOKEN [--repository NAME ...] [--strategy merge|ff-only]`
+
+Integrate only the local branches recorded by the selected Vapor task, into
+their recorded base branches. Vapor preflights every selected repository
+before it changes any checkout: worktrees must be clean, task and target refs
+must exist, no other Git operation may be in progress, and divergent merges
+are classified with Git's merge-tree check. On explicit integration, Vapor
+switches clean checkouts to their recorded target branches and leaves them
+there. Already-integrated branches are skipped. The task branches are kept;
+this command does not delete branches, fetch, push, or contact remotes.
+Pass the token from the matching preview using `--confirm-plan`. Vapor
+recomputes the full preview and refuses without changing any repository if
+the token no longer matches. Branch switching also refuses to overwrite
+ignored local files.
+
+A conflict-bearing integration can be confirmed only for one selected
+repository. Vapor starts the merge and leaves Git's normal merge state active
+so you can inspect it with `branch conflict show`, select a side with
+`branch conflict resolve`, or edit and stage the path manually. Finish with
+`branch task continue ID --repository NAME` or discard the attempt with
+`branch task abort ID --repository NAME`. Multi-repository integrations remain
+conflict-free-only.
+
+### `branch task continue ID --repository NAME`
+
+Finish a conflict-bearing merge started for this saved task and repository.
+Vapor verifies the current merge source and target still match the saved task,
+requires all conflict paths to be resolved, and commits with Git's prepared
+merge message. Git's normal hooks and signing remain active.
+
+### `branch task abort ID --repository NAME`
+
+Abort a conflict-bearing merge started for this saved task and repository.
+Vapor checks that the active merge matches the saved task before asking Git to
+restore the pre-merge state. The task branch is retained.
+
+Multi-repository integration is not transactional across repositories. Vapor
+preflights the entire selection first, then integrates repositories one by
+one. If Git or the filesystem fails unexpectedly during application, Vapor
+reports completed repositories and stops; inspect local status before retrying.
+
+### `branch task start ID --repository NAME [--repository NAME ...] [--title TEXT] [--branch NAME] [--lifetime temporary|persistent]`
+
+Start a linked task by creating the same local branch in each explicitly named
+repository. Repository names are exactly those printed by `branch status`; no
+other checkout is considered. Before changing Git state, Vapor verifies every
+selected repository is clean, has a commit, and does not already have the
+branch. If a later branch creation or task-record write fails, Vapor attempts
+to restore the earlier checkouts and remove only branches it created, and
+reports any rollback that needs inspection. Existing dirty work is never
+stashed or overwritten.
+
+The task ID is recorded separately from the branch name. The default branch
+name is the ID; `--branch` can provide a Git-valid name such as
+`feature/renderer-cleanup`. `--lifetime` is Vapor's retention intent only; it
+does not prevent normal Git operations or automatically delete a branch.
+
+Starting a task changes Git checkout state in the selected repositories. Run
+`branch status` first, select repositories explicitly, and commit or stash
+uncommitted work before starting.
+
+### `branch task attach ID --repository NAME --branch BRANCH --base BASE [--title TEXT] [--lifetime temporary|persistent]`
+
+Connect an existing local branch to a Vapor task without creating, deleting,
+or switching Git refs. `--base` explicitly records the local integration
+target and the commit it currently points to. Run this once per repository;
+later attachments extend the same task while preserving its original title
+and retention intent. The command records repository-relative task metadata
+under Vapor User Data. It does not merge or contact remotes.
 
 ## Source session
 

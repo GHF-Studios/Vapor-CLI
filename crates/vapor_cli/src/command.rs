@@ -29,7 +29,7 @@ mod journey_commands;
 mod model;
 mod platform_ssh;
 pub(crate) use platform_ssh::execute as execute_platform_ssh;
-mod actions_bridge;
+mod branch_commands;
 mod root_commands;
 mod setup_profile;
 mod snapshot_commands;
@@ -95,10 +95,8 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
         ShellCommand::Client { command } => client_commands::execute_client(command)?,
         ShellCommand::Platform { command } => platform_ssh::execute(command)?,
         ShellCommand::Setup { command } => setup_profile::execute(command)?,
-        ShellCommand::Actions { command } => {
-            actions_bridge::execute(command, state.installation().user_data_root())?
-        }
         ShellCommand::Source { command } => source_commands::execute_source(command, state)?,
+        ShellCommand::Branch { command } => branch_commands::execute(command, state)?,
         ShellCommand::Installation => {
             println!("{}", state.installation().root().display());
         }
@@ -232,7 +230,14 @@ fn execute_ide(command: IdeCommand, state: &ShellState) -> Result<(), String> {
 
 fn ide_context(
     state: &ShellState,
-) -> Result<(vapor_core::VaporSuperworkspace, vapor_core::ManagedToolchain, PathBuf), String> {
+) -> Result<
+    (
+        vapor_core::VaporSuperworkspace,
+        vapor_core::ManagedToolchain,
+        PathBuf,
+    ),
+    String,
+> {
     let source_root = state.active_paths()?.source().root().to_path_buf();
     let superworkspace = vapor_core::VaporSuperworkspace::discover_from(&source_root)
         .map_err(|error| error.to_string())?;

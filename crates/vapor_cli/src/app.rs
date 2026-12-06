@@ -266,8 +266,8 @@ fn shell_only_error() -> String {
 #[command(
     name = "vapor",
     bin_name = "vapor",
-    about = "Open Vapor Shell or run a launch/source command",
-    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools in User Data.\nUse source commands to choose the project you want Vapor to work with."
+    about = "Open Vapor Shell or run a Vapor workflow command",
+    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches and `vapor branch refresh --repository NAME --remote REMOTE` to explicitly refresh one remote's branch-tracking refs.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools in User Data.\nUse source commands to choose the project you want Vapor to work with."
 )]
 struct HostCommand {
     /// Capture this run for explicit private-test diagnostics handling.
@@ -306,6 +306,11 @@ enum HostSubcommand {
     Source {
         #[command(subcommand)]
         command: SourceCommand,
+    },
+    /// Inspect branches across Vapor's registered Superworkspace.
+    Branch {
+        #[command(subcommand)]
+        command: crate::command::BranchCommand,
     },
     /// Print the standalone Vapor home.
     Installation,
@@ -406,6 +411,7 @@ impl HostSubcommand {
             HostSubcommand::Client { command } => ShellCommand::Client { command },
             HostSubcommand::Platform { command } => ShellCommand::Platform { command },
             HostSubcommand::Source { command } => ShellCommand::Source { command },
+            HostSubcommand::Branch { command } => ShellCommand::Branch { command },
             HostSubcommand::Installation => ShellCommand::Installation,
             HostSubcommand::Cleanup { command } => ShellCommand::Cleanup { command },
             HostSubcommand::Binaries => ShellCommand::Binaries,
@@ -633,6 +639,293 @@ mod host_snapshot_command_tests {
             StartupMode::Direct(ShellCommand::Snapshot {
                 command: SnapshotCommand::PrepareLocal { .. }
             })
+        ));
+    }
+}
+
+#[cfg(test)]
+mod host_branch_command_tests {
+    use super::{HostCommand, StartupMode};
+    use crate::command::{BranchCommand, BranchConflictCommand, ShellCommand};
+    use clap::Parser;
+
+    #[test]
+    fn branch_status_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from(["vapor", "branch", "status"])
+            .expect("host command parses")
+            .into_startup_mode()
+            .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Status
+            })
+        ));
+    }
+
+    #[test]
+    fn branch_changes_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "changes",
+            "--repository",
+            "Vapor-CLI",
+        ])
+        .expect("host command parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Changes { repositories }
+            }) if repositories == ["Vapor-CLI"]
+        ));
+    }
+
+    #[test]
+    fn branch_diff_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "diff",
+            "--repository",
+            "Vapor-CLI",
+            "--unstaged",
+        ])
+        .expect("host command parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Diff {
+                    repository,
+                    staged: false,
+                    unstaged: true,
+                    paths
+                }
+            }) if repository == "Vapor-CLI" && paths.is_empty()
+        ));
+    }
+
+    #[test]
+    fn branch_log_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "log",
+            "--repository",
+            "Vapor-CLI",
+            "--branch",
+            "dev",
+            "--limit",
+            "12",
+        ])
+        .expect("host command parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Log {
+                    repository,
+                    branch,
+                    limit: 12
+                }
+            }) if repository == "Vapor-CLI" && branch.as_deref() == Some("dev")
+        ));
+    }
+
+    #[test]
+    fn branch_conflict_resolution_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "conflict",
+            "resolve",
+            "--repository",
+            "Vapor-CLI",
+            "--path",
+            "README.md",
+            "--choice",
+            "theirs",
+        ])
+        .expect("host command parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Conflict {
+                    command: BranchConflictCommand::Resolve {
+                        repository,
+                        path,
+                        choice: crate::command::BranchConflictChoice::Theirs
+                    }
+                }
+            }) if repository == "Vapor-CLI" && path == "README.md"
+        ));
+    }
+
+    #[test]
+    fn branch_task_show_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from(["vapor", "branch", "task", "show", "task-17"])
+            .expect("host command parses")
+            .into_startup_mode()
+            .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: crate::command::BranchTaskCommand::Show { id }
+                }
+            }) if id == "task-17"
+        ));
+    }
+
+    #[test]
+    fn branch_task_checkout_is_available_as_a_one_shot_vapor_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "task",
+            "checkout",
+            "task-17",
+            "--repository",
+            "Vapor-CLI",
+        ])
+        .expect("host command parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: crate::command::BranchTaskCommand::Checkout { id, repository }
+                }
+            }) if id == "task-17" && repository == "Vapor-CLI"
+        ));
+    }
+
+    #[test]
+    fn branch_task_preview_and_integrate_are_available_as_one_shot_commands() {
+        let preview = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "task",
+            "preview",
+            "task-17",
+            "--strategy",
+            "ff-only",
+        ])
+        .expect("task preview command parses")
+        .into_startup_mode()
+        .expect("preview operation has no startup-script conflict");
+        let integrate = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "task",
+            "integrate",
+            "task-17",
+            "--strategy",
+            "ff-only",
+            "--confirm-plan",
+            "v1-0123456789abcdef",
+        ])
+        .expect("task integration command parses")
+        .into_startup_mode()
+        .expect("one-shot operation has no startup-script conflict");
+        assert!(matches!(
+            preview.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: crate::command::BranchTaskCommand::Preview {
+                        id,
+                        strategy: crate::command::BranchTaskMergeStrategy::FfOnly,
+                        ..
+                    }
+                }
+            }) if id == "task-17"
+        ));
+        assert!(matches!(
+            integrate.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: crate::command::BranchTaskCommand::Integrate {
+                        id,
+                        confirm_plan,
+                        strategy: crate::command::BranchTaskMergeStrategy::FfOnly,
+                        ..
+                    }
+                }
+            }) if id == "task-17" && confirm_plan == "v1-0123456789abcdef"
+        ));
+    }
+
+    #[test]
+    fn branch_push_confirmation_is_available_as_a_one_shot_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "push",
+            "confirm",
+            "--repository",
+            "Vapor-CLI",
+            "--remote",
+            "origin",
+            "--branch",
+            "dev",
+            "--confirm-plan",
+            "p1-0123456789abcdef",
+        ])
+        .expect("one-shot push confirmation parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Push {
+                    command: crate::command::BranchPushCommand::Confirm {
+                        repository,
+                        remote,
+                        branch,
+                        confirm_plan,
+                    }
+                }
+            }) if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
+                && confirm_plan == "p1-0123456789abcdef"
+        ));
+    }
+
+    #[test]
+    fn branch_refresh_is_available_as_a_one_shot_command() {
+        let startup = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "refresh",
+            "--repository",
+            "Vapor-CLI",
+            "--remote",
+            "origin",
+        ])
+        .expect("one-shot branch refresh parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            startup.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Refresh { repository, remote }
+            }) if repository == "Vapor-CLI" && remote == "origin"
         ));
     }
 }

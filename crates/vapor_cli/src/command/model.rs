@@ -8,7 +8,7 @@ use std::path::PathBuf;
 #[command(
     name = "vapor",
     bin_name = "vapor",
-    after_help = "Run `help COMMAND` for details on one command group.\nNormal play launches the persistently selected composition; `launch default` is retained as a compatibility alias. Developer work starts with script-prepared tooling, then `source open SOURCE`."
+    after_help = "Run `help COMMAND` for details on one command group.\nNormal play launches the persistently selected composition; `launch default` is retained as a compatibility alias. Developer work starts with script-prepared tooling, then `source open SOURCE`. Use `branch status` to inspect branches across the Vapor Superworkspace."
 )]
 /// Commands accepted by the Vapor shell and its narrow host facades.
 pub enum ShellCommand {
@@ -53,6 +53,13 @@ pub enum ShellCommand {
         /// Source operation.
         #[command(subcommand)]
         command: SourceCommand,
+    },
+
+    /// Inspect branches across Vapor's registered Superworkspace.
+    Branch {
+        /// Branch overview operation.
+        #[command(subcommand)]
+        command: BranchCommand,
     },
 
     /// Print the standalone Vapor home.
@@ -186,13 +193,6 @@ pub enum ShellCommand {
         command: SetupCommand,
     },
 
-    /// Authorize and manage Vapor's optional GitHub Actions runner bridge.
-    Actions {
-        /// Local GitHub Actions bridge operation.
-        #[command(subcommand)]
-        command: ActionsBridgeCommand,
-    },
-
     /// Open or inspect tools managed by the pinned Vapor toolchain.
     Toolchain {
         /// Toolchain operation.
@@ -230,7 +230,7 @@ impl ShellCommand {
                 | Self::Binaries
                 | Self::Libraries
                 | Self::Provider { .. }
-                | Self::Actions { .. }
+                | Self::Branch { .. }
                 | Self::Setup { .. }
                 | Self::Sdk { .. }
                 | Self::Diagnostics { .. }
@@ -451,26 +451,6 @@ pub enum PlatformSshCapability {
     HostAdmin,
 }
 
-/// Local authorization and repository runner management for GitHub Actions.
-#[derive(Debug, Subcommand)]
-pub enum ActionsBridgeCommand {
-    /// Authorize Vapor through the GitHub App Device Flow.
-    Authorize,
-    /// Show local authorization and registered runner state.
-    Status,
-    /// Forget the locally stored rotating authorization token.
-    #[command(name = "forget", alias = "forget-authorization")]
-    ForgetAuthorization,
-    /// Download and verify the pinned local Actions runner without registering it.
-    InstallRunner,
-    /// Register and start this host's per-user Actions runner.
-    EnableRunner,
-    /// Stop the runner service while retaining registration and installed files.
-    DisableRunner,
-    /// Unregister this host and remove only its Vapor-managed runner files.
-    RemoveRunner,
-}
-
 impl PlatformSshCapability {
     pub(crate) fn as_api_value(self) -> &'static str {
         match self {
@@ -636,6 +616,297 @@ pub enum SourceCommand {
         #[arg(long)]
         write: bool,
     },
+}
+
+/// Vapor-native branch operations.
+#[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
+pub enum BranchCommand {
+    /// Show branch and worktree state for each registered workspace repository.
+    Status,
+    /// Explicitly refresh branch-tracking refs from one configured remote.
+    Refresh {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing remote name in that repository.
+        #[arg(long, required = true, value_name = "REMOTE")]
+        remote: String,
+    },
+    /// Show staged, unstaged, untracked, and conflicted paths without changing them.
+    Changes {
+        /// Optional repeated exact repository names from `branch status`; omitted means all.
+        #[arg(long = "repository", alias = "repo", value_name = "NAME")]
+        repositories: Vec<String>,
+    },
+    /// Show staged and unstaged patch content for one registered repository.
+    Diff {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Show only staged changes.
+        #[arg(long, conflicts_with = "unstaged")]
+        staged: bool,
+        /// Show only unstaged changes.
+        #[arg(long)]
+        unstaged: bool,
+        /// Optional repeated literal repository-relative paths.
+        #[arg(long = "path", value_name = "PATH")]
+        paths: Vec<String>,
+    },
+    /// Show recent local commit history for one registered repository.
+    Log {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing local branch; omitted means the current commit.
+        #[arg(long, value_name = "BRANCH")]
+        branch: Option<String>,
+        /// Maximum commits to show, from 1 through 100.
+        #[arg(long, default_value_t = 20, value_name = "COUNT")]
+        limit: usize,
+    },
+    /// Inspect and resolve a merge conflict in one registered repository.
+    Conflict {
+        /// Selected conflict operation.
+        #[command(subcommand)]
+        command: BranchConflictCommand,
+    },
+    /// Stage only explicitly selected paths in one registered repository.
+    Stage {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Repository-relative paths to stage; repeat to select multiple paths.
+        #[arg(long = "path", required = true, value_name = "PATH")]
+        paths: Vec<String>,
+    },
+    /// Remove only explicitly selected paths from the index, preserving working-tree contents.
+    Unstage {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Repository-relative paths to unstage; repeat to select multiple paths.
+        #[arg(long = "path", required = true, value_name = "PATH")]
+        paths: Vec<String>,
+    },
+    /// Commit only explicitly selected, staged paths in one registered repository.
+    Commit {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Commit message.
+        #[arg(long, short, required = true, value_name = "MESSAGE")]
+        message: String,
+        /// Repository-relative paths to commit; repeat to select multiple paths.
+        #[arg(long = "path", required = true, value_name = "PATH")]
+        paths: Vec<String>,
+    },
+    /// Preview or explicitly confirm one remote branch push.
+    Push {
+        /// Selected push operation.
+        #[command(subcommand)]
+        command: BranchPushCommand,
+    },
+    /// Inspect, start, attach, and integrate Vapor branch tasks across selected repositories.
+    Task {
+        /// Selected task operation.
+        #[command(subcommand)]
+        command: BranchTaskCommand,
+    },
+}
+
+/// A remote push is always previewed and explicitly confirmed for one ref.
+#[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
+pub enum BranchPushCommand {
+    /// Inspect the exact remote ref update and print a confirmation token.
+    Preview {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing remote name.
+        #[arg(long, required = true, value_name = "REMOTE")]
+        remote: String,
+        /// Destination branch on the remote.
+        #[arg(long, required = true, value_name = "BRANCH")]
+        branch: String,
+    },
+    /// Recompute a matching preview and push exactly one branch ref.
+    Confirm {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing remote name.
+        #[arg(long, required = true, value_name = "REMOTE")]
+        remote: String,
+        /// Destination branch on the remote.
+        #[arg(long, required = true, value_name = "BRANCH")]
+        branch: String,
+        /// Token printed by a matching successful push preview.
+        #[arg(long, required = true, value_name = "TOKEN")]
+        confirm_plan: String,
+    },
+}
+
+/// A named unit of branch work that may include several declared repositories.
+#[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
+pub enum BranchTaskCommand {
+    /// List task-to-repository branch links saved in Vapor User Data.
+    List,
+    /// Compare one saved task with live local branch and worktree state.
+    Show {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+    },
+    /// Preview integrating the saved task branches into their recorded bases.
+    Preview {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+        /// Optional repeated subset of repositories linked to the saved task.
+        #[arg(long = "repository", alias = "repo", value_name = "NAME")]
+        repositories: Vec<String>,
+        /// Whether divergent histories may create a merge commit.
+        #[arg(long, value_enum, default_value_t = BranchTaskMergeStrategy::Merge)]
+        strategy: BranchTaskMergeStrategy,
+    },
+    /// Integrate saved task branches into their recorded base branches.
+    Integrate {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+        /// Optional repeated subset of repositories linked to the saved task.
+        #[arg(long = "repository", alias = "repo", value_name = "NAME")]
+        repositories: Vec<String>,
+        /// Whether divergent histories may create a merge commit.
+        #[arg(long, value_enum, default_value_t = BranchTaskMergeStrategy::Merge)]
+        strategy: BranchTaskMergeStrategy,
+        /// Confirmation token printed by a successful matching preview.
+        #[arg(long, required = true, value_name = "TOKEN")]
+        confirm_plan: String,
+    },
+    /// Return to one saved task branch without creating or changing refs.
+    Checkout {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+        /// Exact repository name from `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+    },
+    /// Continue a matching saved task merge after conflicts have been resolved.
+    Continue {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+        /// Exact repository name from `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+    },
+    /// Abort a matching saved task merge and restore its pre-merge state.
+    Abort {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+        /// Exact repository name from `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+    },
+    /// Start one task by creating the same local branch in each selected repository.
+    Start {
+        /// Stable task identifier, also used as the default branch name.
+        id: String,
+        /// Repeated repository names exactly as shown by `branch status`.
+        #[arg(
+            long = "repository",
+            alias = "repo",
+            required = true,
+            value_name = "NAME"
+        )]
+        repositories: Vec<String>,
+        /// Optional task summary shown in task listings.
+        #[arg(long)]
+        title: Option<String>,
+        /// Local Git branch name to create; defaults to the task identifier.
+        #[arg(long)]
+        branch: Option<String>,
+        /// Whether the task branch is intended to be retained or temporary.
+        #[arg(long, value_enum, default_value_t = BranchTaskLifetime::Temporary)]
+        lifetime: BranchTaskLifetime,
+    },
+    /// Attach an existing local branch to a task without switching or changing it.
+    Attach {
+        /// Stable task identifier shown by `branch task list`.
+        id: String,
+        /// Exact repository name from `branch status`.
+        #[arg(
+            long = "repository",
+            alias = "repo",
+            required = true,
+            value_name = "NAME"
+        )]
+        repository: String,
+        /// Existing local branch to track under this task.
+        #[arg(long, required = true)]
+        branch: String,
+        /// Existing local branch to use as the integration target.
+        #[arg(long, required = true)]
+        base: String,
+        /// Optional task summary; only used when creating a new task record.
+        #[arg(long)]
+        title: Option<String>,
+        /// Retention intent; only used when creating a new task record.
+        #[arg(long, value_enum)]
+        lifetime: Option<BranchTaskLifetime>,
+    },
+}
+
+/// Conflict inspection and explicit side selection during a saved task merge.
+#[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
+pub enum BranchConflictCommand {
+    /// Show the base, target, and task-branch versions of one conflicted path.
+    Show {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Exact repository-relative conflicted path.
+        #[arg(long, required = true, value_name = "PATH")]
+        path: String,
+    },
+    /// Select and stage one side for an exact conflicted path.
+    Resolve {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Exact repository-relative conflicted path.
+        #[arg(long, required = true, value_name = "PATH")]
+        path: String,
+        /// Which saved task merge side to keep.
+        #[arg(long, value_enum, required = true)]
+        choice: BranchConflictChoice,
+    },
+}
+
+/// A conflict side chosen explicitly by the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum BranchConflictChoice {
+    /// Keep the recorded integration base branch's content.
+    Ours,
+    /// Keep the saved task branch's content.
+    Theirs,
+}
+
+/// Vapor's branch retention intent; this does not constrain Git operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BranchTaskLifetime {
+    /// The branch is intended to be kept as a lasting channel or work branch.
+    Persistent,
+    /// The branch is expected to be retired after its work is integrated.
+    Temporary,
+}
+
+/// Local integration policy for a recorded branch task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum BranchTaskMergeStrategy {
+    /// Fast-forward when possible; create a merge commit for clean divergence.
+    Merge,
+    /// Refuse integration unless the recorded target can fast-forward.
+    FfOnly,
 }
 
 /// Built-in source workspace templates.
@@ -1155,46 +1426,482 @@ mod platform_ssh_parse_tests {
 }
 
 #[cfg(test)]
-mod actions_bridge_parse_tests {
-    use super::{ActionsBridgeCommand, ShellCommand};
+mod branch_command_parse_tests {
+    use super::{
+        BranchCommand, BranchConflictChoice, BranchConflictCommand, BranchPushCommand,
+        BranchTaskCommand, BranchTaskLifetime, BranchTaskMergeStrategy, ShellCommand,
+    };
     use clap::Parser;
 
-    fn parse(args: &[&str]) -> ActionsBridgeCommand {
-        match ShellCommand::try_parse_from(args).expect("valid Actions bridge command") {
-            ShellCommand::Actions { command } => command,
-            other => panic!("expected Actions bridge command, got {other:?}"),
+    #[test]
+    fn branch_status_is_a_vapor_native_command() {
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "branch", "status"])
+                .expect("branch status parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Status
+            }
+        ));
+    }
+
+    #[test]
+    fn branch_changes_accepts_optional_repository_selection() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "changes",
+                "--repository",
+                "Vapor",
+                "--repo",
+                "Vapor-CLI"
+            ])
+            .expect("branch changes parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Changes { repositories }
+            } if repositories == ["Vapor", "Vapor-CLI"]
+        ));
+    }
+
+    #[test]
+    fn branch_diff_accepts_local_scope_and_staged_selection() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "diff",
+                "--repository",
+                "Vapor-CLI",
+                "--staged",
+                "--path",
+                "crates/vapor_cli/src/main.rs"
+            ])
+            .expect("branch diff parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Diff {
+                    repository,
+                    staged: true,
+                    unstaged: false,
+                    paths
+                }
+            } if repository == "Vapor-CLI" && paths == ["crates/vapor_cli/src/main.rs"]
+        ));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "diff",
+                "--repository",
+                "Vapor-CLI",
+                "--staged",
+                "--unstaged"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn branch_log_accepts_a_selected_local_branch_and_bounded_limit() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "log",
+                "--repository",
+                "Vapor-CLI",
+                "--branch",
+                "dev",
+                "--limit",
+                "12"
+            ])
+            .expect("branch log parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Log {
+                    repository,
+                    branch,
+                    limit: 12
+                }
+            } if repository == "Vapor-CLI" && branch.as_deref() == Some("dev")
+        ));
+    }
+
+    #[test]
+    fn branch_conflict_show_and_resolve_require_exact_paths_and_choice() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "conflict", "show", "--repository", "Vapor-CLI",
+                "--path", "README.md"
+            ])
+            .expect("conflict show parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Conflict {
+                    command: BranchConflictCommand::Show { repository, path }
+                }
+            } if repository == "Vapor-CLI" && path == "README.md"
+        ));
+
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "conflict", "resolve", "--repository", "Vapor-CLI",
+                "--path", "README.md", "--choice", "theirs"
+            ])
+            .expect("conflict resolve parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Conflict {
+                    command: BranchConflictCommand::Resolve {
+                        repository,
+                        path,
+                        choice: BranchConflictChoice::Theirs
+                    }
+                }
+            } if repository == "Vapor-CLI" && path == "README.md"
+        ));
+    }
+
+    #[test]
+    fn branch_task_continue_and_abort_require_repository_identity() {
+        for operation in ["continue", "abort"] {
+            assert!(
+                ShellCommand::try_parse_from([
+                    "vapor",
+                    "branch",
+                    "task",
+                    operation,
+                    "feature-42",
+                    "--repository",
+                    "Vapor-CLI"
+                ])
+                .is_ok()
+            );
+            assert!(
+                ShellCommand::try_parse_from(["vapor", "branch", "task", operation, "feature-42"])
+                    .is_err()
+            );
         }
     }
 
     #[test]
-    fn exposes_authorize_status_and_forget_operations() {
+    fn branch_task_checkout_requires_repository_identity() {
         assert!(matches!(
-            parse(&["vapor", "actions", "authorize"]),
-            ActionsBridgeCommand::Authorize
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "task",
+                "checkout",
+                "feature-42",
+                "--repository",
+                "Vapor-CLI"
+            ])
+            .expect("task checkout parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::Checkout { id, repository }
+                }
+            } if id == "feature-42" && repository == "Vapor-CLI"
+        ));
+        assert!(
+            ShellCommand::try_parse_from(["vapor", "branch", "task", "checkout", "feature-42"])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn branch_stage_and_commit_require_a_repository_and_explicit_paths() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "stage",
+                "--repository",
+                "Vapor-CLI",
+                "--path",
+                "crates/vapor_cli/src/main.rs",
+                "--path",
+                "docs/commands.md"
+            ])
+            .expect("branch stage parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Stage { repository, paths }
+            } if repository == "Vapor-CLI" && paths == [
+                "crates/vapor_cli/src/main.rs",
+                "docs/commands.md"
+            ]
         ));
         assert!(matches!(
-            parse(&["vapor", "actions", "status"]),
-            ActionsBridgeCommand::Status
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "commit",
+                "--repository",
+                "Vapor-CLI",
+                "--message",
+                "Improve branch tooling",
+                "--path",
+                "crates/vapor_cli/src/main.rs"
+            ])
+            .expect("branch commit parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Commit {
+                    repository,
+                    message,
+                    paths
+                }
+            } if repository == "Vapor-CLI"
+                && message == "Improve branch tooling"
+                && paths == ["crates/vapor_cli/src/main.rs"]
         ));
         assert!(matches!(
-            parse(&["vapor", "actions", "forget"]),
-            ActionsBridgeCommand::ForgetAuthorization
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "unstage",
+                "--repository",
+                "Vapor-CLI",
+                "--path",
+                "docs/commands.md"
+            ])
+            .expect("branch unstage parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Unstage { repository, paths }
+            } if repository == "Vapor-CLI" && paths == ["docs/commands.md"]
+        ));
+    }
+
+    #[test]
+    fn branch_push_preview_and_confirmation_require_exact_scope() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "push", "preview", "--repository", "Vapor-CLI", "--remote",
+                "origin", "--branch", "dev"
+            ])
+            .expect("push preview parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Push {
+                    command: BranchPushCommand::Preview {
+                        repository,
+                        remote,
+                        branch,
+                    }
+                }
+            } if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
         ));
         assert!(matches!(
-            parse(&["vapor", "actions", "install-runner"]),
-            ActionsBridgeCommand::InstallRunner
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "push", "confirm", "--repository", "Vapor-CLI", "--remote",
+                "origin", "--branch", "dev", "--confirm-plan", "p1-0123456789abcdef"
+            ])
+            .expect("push confirmation parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Push {
+                    command: BranchPushCommand::Confirm {
+                        repository,
+                        remote,
+                        branch,
+                        confirm_plan,
+                    }
+                }
+            } if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
+                && confirm_plan == "p1-0123456789abcdef"
         ));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "push",
+                "confirm",
+                "--repository",
+                "Vapor-CLI",
+                "--remote",
+                "origin",
+                "--branch",
+                "dev"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn branch_refresh_requires_one_repository_and_remote() {
         assert!(matches!(
-            parse(&["vapor", "actions", "enable-runner"]),
-            ActionsBridgeCommand::EnableRunner
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "refresh",
+                "--repository",
+                "Vapor-CLI",
+                "--remote",
+                "origin"
+            ])
+            .expect("branch refresh parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Refresh { repository, remote }
+            } if repository == "Vapor-CLI" && remote == "origin"
         ));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "refresh",
+                "--repository",
+                "Vapor-CLI"
+            ])
+            .is_err()
+        );
+        assert!(
+            ShellCommand::try_parse_from(["vapor", "branch", "refresh", "--remote", "origin"])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn branch_task_start_requires_explicit_workspace_repositories() {
         assert!(matches!(
-            parse(&["vapor", "actions", "disable-runner"]),
-            ActionsBridgeCommand::DisableRunner
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "task",
+                "start",
+                "feature-42",
+                "--repository",
+                "Vapor-CLI",
+                "--repo",
+                "Vapor",
+                "--title",
+                "Branch workflow",
+                "--lifetime",
+                "persistent"
+            ])
+            .expect("task start parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::Start {
+                        id,
+                        repositories,
+                        title,
+                        branch,
+                        lifetime: BranchTaskLifetime::Persistent
+                    }
+                }
+            } if id == "feature-42"
+                && repositories == ["Vapor-CLI", "Vapor"]
+                && title.as_deref() == Some("Branch workflow")
+                && branch.is_none()
         ));
+    }
+
+    #[test]
+    fn branch_task_listing_has_a_short_shell_command() {
         assert!(matches!(
-            parse(&["vapor", "actions", "remove-runner"]),
-            ActionsBridgeCommand::RemoveRunner
+            ShellCommand::try_parse_from(["vapor", "branch", "task", "list"])
+                .expect("task list parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::List
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn branch_task_show_takes_one_saved_task_identifier() {
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "branch", "task", "show", "feature-42"])
+                .expect("task show parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::Show { id }
+                }
+            } if id == "feature-42"
+        ));
+    }
+
+    #[test]
+    fn branch_task_preview_defaults_to_merge_and_accepts_repository_selection() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "task", "preview", "feature-42", "--repository", "Vapor"
+            ])
+            .expect("task preview parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::Preview {
+                        id,
+                        repositories,
+                        strategy: BranchTaskMergeStrategy::Merge
+                    }
+                }
+            } if id == "feature-42" && repositories == ["Vapor"]
+        ));
+    }
+
+    #[test]
+    fn branch_task_integrate_supports_explicit_fast_forward_only_mode() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "task",
+                "integrate",
+                "feature-42",
+                "--strategy",
+                "ff-only",
+                "--confirm-plan",
+                "v1-0123456789abcdef",
+            ])
+            .expect("task integration parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::Integrate {
+                        id,
+                        confirm_plan,
+                        repositories,
+                        strategy: BranchTaskMergeStrategy::FfOnly
+                    }
+                }
+            } if id == "feature-42" && repositories.is_empty() && confirm_plan == "v1-0123456789abcdef"
+        ));
+    }
+
+    #[test]
+    fn branch_task_integrate_requires_a_preview_confirmation_token() {
+        assert!(
+            ShellCommand::try_parse_from(["vapor", "branch", "task", "integrate", "feature-42",])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn branch_task_attach_requires_an_explicit_existing_branch_and_base() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "task",
+                "attach",
+                "workspace-git",
+                "--repository",
+                "Vapor-CLI",
+                "--branch",
+                "feature/cli",
+                "--base",
+                "dev",
+            ])
+            .expect("task attach parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Task {
+                    command: BranchTaskCommand::Attach {
+                        id,
+                        repository,
+                        branch,
+                        base,
+                        title: None,
+                        lifetime: None,
+                    }
+                }
+            } if id == "workspace-git"
+                && repository == "Vapor-CLI"
+                && branch == "feature/cli"
+                && base == "dev"
         ));
     }
 }
