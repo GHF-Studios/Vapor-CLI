@@ -236,6 +236,23 @@ fn print_human_profile(inventory: &DeveloperSetupInventory) {
         print_repository(repository, 1);
     }
 
+    println!("host prerequisites:");
+    for requirement in &inventory.host_prerequisites {
+        let readiness = match requirement.installed {
+            Some(true) => "ready",
+            Some(false) => "missing",
+            None => "unknown",
+        };
+        print!("  {}: {readiness}", requirement.provider);
+        if let Some(version) = &requirement.version {
+            print!(" ({version})");
+        }
+        if let Some(detail) = &requirement.detail {
+            print!(" — {detail}");
+        }
+        println!();
+    }
+
     println!("managed tools:");
     for tool in &inventory.managed_tools {
         let readiness = match tool.installed {
