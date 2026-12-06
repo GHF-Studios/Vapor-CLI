@@ -170,6 +170,7 @@ fn execute_source_init(
     let root = paths.source().root().to_path_buf();
     print_warnings(state.open_paths(paths)?);
     diagnostics::record_source_context(state.source());
+    report_rustrover_reconciliation(state, &root);
 
     println!("Source Created");
     println!();
@@ -248,6 +249,7 @@ fn execute_source_open(source: &str, state: &mut ShellState) -> Result<(), Strin
     let root = paths.source().root().to_path_buf();
     print_warnings(state.open_paths(paths)?);
     diagnostics::record_source_context(state.source());
+    report_rustrover_reconciliation(state, &root);
     println!("Source Opened");
     println!();
     println!("Status");
@@ -320,6 +322,7 @@ fn execute_source_add(state: &ShellState, path: Option<PathBuf>) -> Result<(), S
             root: root.display().to_string(),
         },
     )?;
+    report_rustrover_reconciliation(state, &root);
     println!("Source Saved");
     println!();
     println!("Status");
@@ -354,6 +357,33 @@ fn apply_source_action(state: &ShellState, action: AuthoringAction) -> Result<()
         return Err("Vapor Client service returned an unexpected source result".to_owned());
     }
     Ok(())
+}
+
+/// Keep RustRover's project-local model current when Vapor learns about a
+/// source. IDE synchronization is opportunistic: registering or opening a
+/// source remains successful if RustRover configuration cannot be updated.
+fn report_rustrover_reconciliation(state: &ShellState, source_root: &std::path::Path) {
+    let result = vapor_core::VaporInstallation::from_explicit_root(
+        state.installation().root().to_path_buf(),
+    )
+    .map_err(|error| error.to_string())
+    .and_then(|installation| {
+        vapor_core::reconcile_existing_development_environment_for(&installation, source_root)
+            .map_err(|error| error.to_string())
+    });
+
+    match result {
+        Ok(changed) if !changed.is_empty() => {
+            println!("RustRover project configuration updated:");
+            for path in changed {
+                println!("  {}", path.display());
+            }
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!(
+            "warning: source is ready, but RustRover project configuration could not be reconciled: {error}"
+        ),
+    }
 }
 
 fn registered_sources(state: &ShellState) -> Result<Vec<String>, String> {
