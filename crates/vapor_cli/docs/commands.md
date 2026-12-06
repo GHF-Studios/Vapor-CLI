@@ -445,6 +445,25 @@ forced. Git's normal credentials, pre-push hook, and server policy remain
 active during the confirmed push. This does not create a pull request or push
 any other ref.
 
+### `branch pull preview --repository NAME --remote REMOTE --branch BRANCH`
+
+Fetch exactly one selected remote branch into its remote-tracking ref and show
+the commits that a fast-forward would receive. The requested local branch must
+already be checked out, with a clean index and worktree. Vapor refuses detached
+HEAD, unfinished Git operations, divergent history, multiple fetch URLs, and
+custom upload-pack or custom remote-helper transports. The preview does not
+change the local branch, index, or worktree; it does update only the selected
+remote-tracking ref, without fetching tags, pruning, recursing into
+submodules, or updating `FETCH_HEAD`.
+
+### `branch pull confirm --repository NAME --remote REMOTE --branch BRANCH --confirm-plan TOKEN`
+
+Fetch the same one remote branch again, rebuild the preview, and fast-forward
+only if the plan token still matches. If the branch, either commit, or remote
+endpoint moved since preview, the operation stops without changing local
+history. Vapor never rebases, creates a merge commit, resets local edits, or
+updates another local branch.
+
 ### `branch task list`
 
 List Vapor task records saved under Vapor User Data. Each task connects a

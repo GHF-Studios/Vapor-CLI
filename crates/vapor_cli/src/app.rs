@@ -267,7 +267,7 @@ fn shell_only_error() -> String {
     name = "vapor",
     bin_name = "vapor",
     about = "Open Vapor Shell or run a Vapor workflow command",
-    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches and `vapor branch refresh --repository NAME --remote REMOTE` to explicitly refresh one remote's branch-tracking refs.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools in User Data.\nUse source commands to choose the project you want Vapor to work with."
+    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools in User Data.\nUse source commands to choose the project you want Vapor to work with."
 )]
 struct HostCommand {
     /// Capture this run for explicit private-test diagnostics handling.
@@ -903,6 +903,69 @@ mod host_branch_command_tests {
                 }
             }) if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
                 && confirm_plan == "p1-0123456789abcdef"
+        ));
+    }
+
+    #[test]
+    fn branch_pull_preview_and_confirmation_are_available_as_one_shot_commands() {
+        let preview = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "pull",
+            "preview",
+            "--repository",
+            "Vapor-CLI",
+            "--remote",
+            "origin",
+            "--branch",
+            "dev",
+        ])
+        .expect("one-shot pull preview parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+        let confirm = HostCommand::try_parse_from([
+            "vapor",
+            "branch",
+            "pull",
+            "confirm",
+            "--repository",
+            "Vapor-CLI",
+            "--remote",
+            "origin",
+            "--branch",
+            "dev",
+            "--confirm-plan",
+            "r1-0123456789abcdef",
+        ])
+        .expect("one-shot pull confirmation parses")
+        .into_startup_mode()
+        .expect("one-shot command has no startup-script conflict");
+
+        assert!(matches!(
+            preview.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Pull {
+                    command: crate::command::BranchPullCommand::Preview {
+                        repository,
+                        remote,
+                        branch,
+                    }
+                }
+            }) if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
+        ));
+        assert!(matches!(
+            confirm.mode,
+            StartupMode::Direct(ShellCommand::Branch {
+                command: BranchCommand::Pull {
+                    command: crate::command::BranchPullCommand::Confirm {
+                        repository,
+                        remote,
+                        branch,
+                        confirm_plan,
+                    }
+                }
+            }) if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
+                && confirm_plan == "r1-0123456789abcdef"
         ));
     }
 

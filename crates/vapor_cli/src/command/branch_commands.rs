@@ -1,8 +1,8 @@
 //! Read-only branch inspection across Vapor's declared workspace graph.
 
 use super::{
-    BranchCommand, BranchConflictChoice, BranchConflictCommand, BranchPushCommand,
-    BranchTaskCommand, BranchTaskLifetime, BranchTaskMergeStrategy, ShellState,
+    BranchCommand, BranchConflictChoice, BranchConflictCommand, BranchPullCommand,
+    BranchPushCommand, BranchTaskCommand, BranchTaskLifetime, BranchTaskMergeStrategy, ShellState,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -46,6 +46,7 @@ pub(super) fn execute(command: BranchCommand, state: &ShellState) -> Result<(), 
             paths,
         } => execute_commit(&repository, &message, &paths, state),
         BranchCommand::Push { command } => execute_push(command, state),
+        BranchCommand::Pull { command } => execute_pull(command, state),
         BranchCommand::Task { command } => execute_task(command, state),
     }
 }
@@ -736,6 +737,409 @@ fn execute_push(command: BranchPushCommand, state: &ShellState) -> Result<(), St
             confirm_plan,
         } => confirm_branch_push(&repository, &remote, &branch, &confirm_plan, state),
     }
+}
+
+fn execute_pull(command: BranchPullCommand, state: &ShellState) -> Result<(), String> {
+    match command {
+        BranchPullCommand::Preview {
+            repository,
+            remote,
+            branch,
+        } => preview_branch_pull(&repository, &remote, &branch, state),
+        BranchPullCommand::Confirm {
+            repository,
+            remote,
+            branch,
+            confirm_plan,
+        } => confirm_branch_pull(&repository, &remote, &branch, &confirm_plan, state),
+    }
+}
+
+#[derive(Debug)]
+struct PullPlan {
+    repository: String,
+    root: PathBuf,
+    branch: String,
+    local_commit: String,
+    remote: String,
+    remote_url: String,
+    remote_ref: String,
+    remote_commit: String,
+    commits_to_receive: Vec<String>,
+    update_needed: bool,
+}
+
+fn preview_branch_pull(
+    repository_name: &str,
+    remote: &str,
+    branch: &str,
+    state: &ShellState,
+) -> Result<(), String> {
+    let (repository, git) = selected_repository(repository_name, state)?;
+    let plan = build_pull_plan(&git, repository.name, repository.root, remote, branch)?;
+    print_pull_plan(&plan);
+    println!("  confirmation token: {}", pull_plan_token(&plan));
+    println!();
+    println!("No local branch was changed. Confirm with this token to apply the fast-forward.");
+    Ok(())
+}
+
+fn confirm_branch_pull(
+    repository_name: &str,
+    remote: &str,
+    branch: &str,
+    confirm_plan: &str,
+    state: &ShellState,
+) -> Result<(), String> {
+    let (repository, git) = selected_repository(repository_name, state)?;
+    let plan = build_pull_plan(&git, repository.name, repository.root, remote, branch)?;
+    print_pull_plan(&plan);
+    let current_token = pull_plan_token(&plan);
+    println!("  confirmation token: {current_token}");
+    if !confirm_pull_plan(&git, &plan, confirm_plan)? {
+        println!("The local branch is already up to date; no checkout change was needed.");
+        return Ok(());
+    }
+    println!(
+        "Fast-forwarded {} to {}.",
+        plan.branch,
+        short_commit(&plan.remote_commit)
+    );
+    println!("No other local branch, tag, or remote ref was selected.");
+    Ok(())
+}
+
+fn confirm_pull_plan(
+    git: &GitProvider,
+    plan: &PullPlan,
+    confirm_plan: &str,
+) -> Result<bool, String> {
+    if confirm_plan != pull_plan_token(plan) {
+        return Err(
+            "pull preview changed; the local branch was not updated. Review the current plan and preview again to get a new token".to_owned(),
+        );
+    }
+    if !plan.update_needed {
+        return Ok(false);
+    }
+    ensure_no_git_operation_in_progress(git, &plan.root)?;
+    let checkout = git_for_repository(
+        git,
+        &plan.root,
+        ["symbolic-ref", "--quiet", "--short", "HEAD"],
+    )?;
+    if !checkout.status.success() || String::from_utf8_lossy(&checkout.stdout).trim() != plan.branch
+    {
+        return Err(format!(
+            "the checked-out branch changed after preview; '{branch}' was not updated",
+            branch = plan.branch
+        ));
+    }
+    let head = git_for_repository(git, &plan.root, ["rev-parse", "HEAD"])?;
+    if !head.status.success() || String::from_utf8_lossy(&head.stdout).trim() != plan.local_commit {
+        return Err(
+            "the checked-out commit changed after preview; no branch update was applied".to_owned(),
+        );
+    }
+    let merge = git_for_repository(
+        git,
+        &plan.root,
+        [
+            "merge",
+            "--ff-only",
+            "--no-edit",
+            plan.remote_commit.as_str(),
+        ],
+    )?;
+    if !merge.status.success() {
+        return Err(command_failure(
+            "fast-forward failed; Git did not report a successful branch update",
+            &merge,
+        ));
+    }
+    Ok(true)
+}
+
+fn build_pull_plan(
+    git: &GitProvider,
+    repository: String,
+    root: PathBuf,
+    remote: &str,
+    branch: &str,
+) -> Result<PullPlan, String> {
+    if remote.is_empty() || remote.starts_with('-') {
+        return Err("remote must be an existing configured remote name".to_owned());
+    }
+    validate_branch_name(git, branch)?;
+    ensure_no_git_operation_in_progress(git, &root)?;
+    let checkout = git_for_repository(git, &root, ["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+    if !checkout.status.success() {
+        return Err(
+            "pull requires the selected local branch to be checked out; HEAD is detached"
+                .to_owned(),
+        );
+    }
+    let checked_out = String::from_utf8_lossy(&checkout.stdout).trim().to_owned();
+    if checked_out != branch {
+        return Err(format!(
+            "local branch '{branch}' is not checked out (current branch is '{checked_out}'); Vapor only updates the selected checkout"
+        ));
+    }
+    let status = git_for_repository(
+        git,
+        &root,
+        [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    if !status.status.success() {
+        return Err(command_failure("could not inspect local changes", &status));
+    }
+    if !status.stdout.is_empty() {
+        return Err(
+            "pull requires a clean index and working tree, including no untracked files".to_owned(),
+        );
+    }
+    let local_commit = branch_tip(git, &root, branch)?;
+    let remote_url = fetch_one_remote_url(git, &root, remote)?;
+    ensure_standard_fetch_transport(git, &root, remote, &remote_url)?;
+    let remote_ref = format!("refs/remotes/{remote}/{branch}");
+    let checked_ref = git_for_repository(git, &root, ["check-ref-format", remote_ref.as_str()])?;
+    if !checked_ref.status.success() {
+        return Err("remote and branch names cannot map safely to one tracking ref".to_owned());
+    }
+    let refspec = format!("+refs/heads/{branch}:{remote_ref}");
+    let fetch = git_for_repository(
+        git,
+        &root,
+        [
+            "fetch",
+            "--atomic",
+            "--no-tags",
+            "--no-prune",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-auto-maintenance",
+            "--quiet",
+            remote,
+            refspec.as_str(),
+        ],
+    )?;
+    if !fetch.status.success() {
+        return Err(remote_command_failure(
+            "remote branch fetch failed; no local branch or worktree was changed",
+            &fetch,
+        ));
+    }
+    let remote_revision = format!("{remote_ref}^{{commit}}");
+    let remote_tip = git_for_repository(
+        git,
+        &root,
+        ["rev-parse", "--verify", remote_revision.as_str()],
+    )?;
+    if !remote_tip.status.success() {
+        return Err(format!(
+            "remote branch '{remote}/{branch}' does not point to a commit"
+        ));
+    }
+    let remote_commit = String::from_utf8_lossy(&remote_tip.stdout)
+        .trim()
+        .to_owned();
+    let local_is_ancestor = commit_is_ancestor(git, &root, &local_commit, &remote_commit)?;
+    let remote_is_ancestor = commit_is_ancestor(git, &root, &remote_commit, &local_commit)?;
+    if !local_is_ancestor && !remote_is_ancestor {
+        return Err("local and remote branches have diverged; Vapor will not rebase or create a merge commit during pull".to_owned());
+    }
+    let update_needed = local_is_ancestor && local_commit != remote_commit;
+    let commits_to_receive = if update_needed {
+        let range = format!("{local_commit}..{remote_commit}");
+        let commits = git_for_repository(
+            git,
+            &root,
+            ["log", "--reverse", "--format=%h %s", range.as_str()],
+        )?;
+        if !commits.status.success() {
+            return Err(command_failure(
+                "could not list commits to receive",
+                &commits,
+            ));
+        }
+        String::from_utf8_lossy(&commits.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(PullPlan {
+        repository,
+        root,
+        branch: branch.to_owned(),
+        local_commit,
+        remote: remote.to_owned(),
+        remote_url,
+        remote_ref,
+        remote_commit,
+        commits_to_receive,
+        update_needed,
+    })
+}
+
+fn fetch_one_remote_url(git: &GitProvider, root: &Path, remote: &str) -> Result<String, String> {
+    let remotes = git_for_repository(git, root, ["remote"])?;
+    if !remotes.status.success() {
+        return Err(command_failure(
+            "could not list configured remotes",
+            &remotes,
+        ));
+    }
+    if !String::from_utf8_lossy(&remotes.stdout)
+        .lines()
+        .any(|name| name == remote)
+    {
+        return Err(format!(
+            "remote '{remote}' is not configured in this repository"
+        ));
+    }
+    let urls = git_for_repository(git, root, ["remote", "get-url", "--all", remote])?;
+    if !urls.status.success() {
+        return Err(remote_command_failure(
+            "could not inspect the selected remote",
+            &urls,
+        ));
+    }
+    let urls = String::from_utf8_lossy(&urls.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if urls.len() != 1 {
+        return Err(format!(
+            "remote '{remote}' resolves to {} fetch URLs; Vapor requires exactly one",
+            urls.len()
+        ));
+    }
+    Ok(urls[0].clone())
+}
+
+fn ensure_standard_fetch_transport(
+    git: &GitProvider,
+    root: &Path,
+    remote: &str,
+    url: &str,
+) -> Result<(), String> {
+    let uploadpack = git_for_repository_args(
+        git,
+        root,
+        [
+            OsString::from("config"),
+            OsString::from("--get-all"),
+            remote_config_key(remote, "uploadpack"),
+        ],
+    )?;
+    match uploadpack.status.code() {
+        Some(0) if !uploadpack.stdout.is_empty() => {
+            return Err(format!(
+                "remote '{remote}' has a custom upload-pack command; Vapor requires the standard transport"
+            ));
+        }
+        Some(0) | Some(1) => {}
+        _ => {
+            return Err(command_failure(
+                "could not inspect Git remote transport settings",
+                &uploadpack,
+            ));
+        }
+    }
+    let standard_url = ["https://", "http://", "ssh://", "git://", "file://"]
+        .iter()
+        .any(|prefix| url.starts_with(prefix))
+        || Path::new(url).is_absolute()
+        || url.split_once(':').is_some_and(|(host, path)| {
+            !host.is_empty()
+                && host.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'@')
+                })
+                && !host.contains('/')
+                && !path.is_empty()
+                && !path.starts_with(':')
+                && !url.starts_with('-')
+                && !url.chars().any(char::is_whitespace)
+        });
+    if !standard_url {
+        return Err(format!(
+            "remote '{remote}' uses an unsupported custom transport; Vapor permits standard HTTP, SSH, Git, or local-path fetches"
+        ));
+    }
+    Ok(())
+}
+
+fn commit_is_ancestor(
+    git: &GitProvider,
+    root: &Path,
+    ancestor: &str,
+    descendant: &str,
+) -> Result<bool, String> {
+    let result = git_for_repository(
+        git,
+        root,
+        ["merge-base", "--is-ancestor", ancestor, descendant],
+    )?;
+    match result.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(command_failure(
+            "could not compare local and remote branch history",
+            &result,
+        )),
+    }
+}
+
+fn pull_plan_token(plan: &PullPlan) -> String {
+    let mut hasher = DefaultHasher::new();
+    "vapor-branch-pull-preview-v1".hash(&mut hasher);
+    plan.repository.hash(&mut hasher);
+    plan.root.hash(&mut hasher);
+    plan.branch.hash(&mut hasher);
+    plan.local_commit.hash(&mut hasher);
+    plan.remote.hash(&mut hasher);
+    plan.remote_url.hash(&mut hasher);
+    plan.remote_ref.hash(&mut hasher);
+    plan.remote_commit.hash(&mut hasher);
+    plan.update_needed.hash(&mut hasher);
+    format!("r1-{:016x}", hasher.finish())
+}
+
+fn print_pull_plan(plan: &PullPlan) {
+    println!("Vapor Branch Pull Preview");
+    println!("  repository: {}", plan.repository);
+    println!(
+        "  local branch: {} @ {}",
+        plan.branch,
+        short_commit(&plan.local_commit)
+    );
+    println!(
+        "  selected remote branch: {} @ {}",
+        escape_terminal_controls(&plan.remote_ref),
+        short_commit(&plan.remote_commit)
+    );
+    println!("  commits to receive: {}", plan.commits_to_receive.len());
+    for commit in &plan.commits_to_receive {
+        println!("    {}", escape_terminal_controls(commit));
+    }
+    println!(
+        "  action: {}",
+        if plan.update_needed {
+            "fast-forward only"
+        } else {
+            "already up to date"
+        }
+    );
 }
 
 #[derive(Debug)]
@@ -3445,14 +3849,15 @@ fn lifetime_label(lifetime: BranchTaskLifetime) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        BranchStatus, branch_history, build_push_plan, commit_selected_paths, confirm_push_plan,
-        diff_selected_changes, inspect_repository_changes, parse_branch_changes,
-        parse_branch_status, preflight_repository, push_plan_token, rollback_branch, short_commit,
+        BranchStatus, branch_history, branch_tip, build_pull_plan, build_push_plan,
+        commit_selected_paths, confirm_pull_plan, confirm_push_plan, diff_selected_changes,
+        inspect_repository_changes, parse_branch_changes, parse_branch_status,
+        preflight_repository, pull_plan_token, push_plan_token, rollback_branch, short_commit,
         stage_selected_paths, unstage_selected_paths, validate_selected_paths,
     };
     use std::{
         fs,
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::atomic::{AtomicU64, Ordering},
     };
 
@@ -3545,6 +3950,100 @@ mod tests {
             "feature change",
         );
         (root, remote, git)
+    }
+
+    fn current_branch(git: &vapor_core::git_provider::GitProvider, root: &Path) -> String {
+        let output =
+            super::git_for_repository(git, root, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+                .expect("read current fixture branch");
+        assert!(output.status.success());
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    fn switch_branch(git: &vapor_core::git_provider::GitProvider, root: &Path, branch: &str) {
+        let output = super::git_for_repository(git, root, ["switch", branch])
+            .expect("switch fixture branch");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn tracking_tip(
+        git: &vapor_core::git_provider::GitProvider,
+        root: &Path,
+        remote: &str,
+        branch: &str,
+    ) -> Option<String> {
+        let reference = format!("refs/remotes/{remote}/{branch}");
+        let output =
+            super::git_for_repository(git, root, ["rev-parse", "--verify", reference.as_str()])
+                .expect("read remote-tracking ref");
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    fn advance_remote_main(git: &vapor_core::git_provider::GitProvider, root: &Path) {
+        let previous_branch = current_branch(git, root);
+        let remote_tip =
+            super::git_for_repository(git, root, ["ls-remote", "origin", "refs/heads/main"])
+                .expect("read bare remote main");
+        assert!(remote_tip.status.success());
+        let base = String::from_utf8_lossy(&remote_tip.stdout)
+            .split_ascii_whitespace()
+            .next()
+            .expect("remote main commit")
+            .to_owned();
+        let switch = super::git_for_repository(
+            git,
+            root,
+            ["switch", "--create", "remote-update", base.as_str()],
+        );
+        let switch = match switch {
+            Ok(result) if result.status.success() => result,
+            _ => {
+                let reuse = super::git_for_repository(git, root, ["switch", "remote-update"])
+                    .expect("switch to existing remote update branch");
+                assert!(
+                    reuse.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&reuse.stderr)
+                );
+                let reset =
+                    super::git_for_repository(git, root, ["reset", "--hard", base.as_str()])
+                        .expect("reset remote update branch to current remote base");
+                assert!(
+                    reset.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&reset.stderr)
+                );
+                reuse
+            }
+        };
+        assert!(
+            switch.status.success(),
+            "{}",
+            String::from_utf8_lossy(&switch.stderr)
+        );
+        let contents = fs::read_to_string(root.join("remote.txt")).unwrap_or_default();
+        commit_file(
+            git,
+            root,
+            "remote.txt",
+            &format!("{contents}remote update\n"),
+            "remote update",
+        );
+        let push = super::git_for_repository(git, root, ["push", "origin", "HEAD:refs/heads/main"])
+            .expect("advance bare remote main");
+        assert!(
+            push.status.success(),
+            "{}",
+            String::from_utf8_lossy(&push.stderr)
+        );
+        switch_branch(git, root, &previous_branch);
     }
 
     fn task_repository(branch: &str) -> super::BranchTaskRepository {
@@ -3776,13 +4275,19 @@ mod tests {
         let child_head = super::git_for_repository(&git, &child, ["rev-parse", "HEAD"])
             .expect("read nested repository head");
         assert!(child_head.status.success());
-        let child_head = String::from_utf8_lossy(&child_head.stdout).trim().to_owned();
+        let child_head = String::from_utf8_lossy(&child_head.stdout)
+            .trim()
+            .to_owned();
         let cache_info = format!("160000,{child_head},nested-repo");
         assert!(
-            super::git_for_repository(&git, &root, ["update-index", "--add", "--cacheinfo", &cache_info])
-                .expect("stage nested repository gitlink")
-                .status
-                .success()
+            super::git_for_repository(
+                &git,
+                &root,
+                ["update-index", "--add", "--cacheinfo", &cache_info]
+            )
+            .expect("stage nested repository gitlink")
+            .status
+            .success()
         );
 
         fs::write(child.join("README.md"), "preserve this uncommitted edit\n")
@@ -3800,15 +4305,16 @@ mod tests {
             super::git_for_repository(&git, &root, ["ls-tree", "HEAD", "nested-repo"])
                 .expect("inspect committed gitlink");
         assert!(committed_gitlink.status.success());
-        assert!(String::from_utf8_lossy(&committed_gitlink.stdout)
-            .contains(&format!("160000 commit {child_head}\tnested-repo")));
+        assert!(
+            String::from_utf8_lossy(&committed_gitlink.stdout)
+                .contains(&format!("160000 commit {child_head}\tnested-repo"))
+        );
         assert_eq!(
             fs::read_to_string(child.join("README.md")).expect("read preserved child edit"),
             "preserve this uncommitted edit\n"
         );
-        let child_status =
-            super::git_for_repository(&git, &child, ["status", "--porcelain"])
-                .expect("inspect preserved nested edits");
+        let child_status = super::git_for_repository(&git, &child, ["status", "--porcelain"])
+            .expect("inspect preserved nested edits");
         assert!(String::from_utf8_lossy(&child_status.stdout).contains(" M README.md"));
         fs::remove_dir_all(root).expect("remove repository fixture");
     }
@@ -4096,6 +4602,283 @@ mod tests {
         assert!(!remote_ref.status.success());
         fs::remove_dir_all(root).expect("remove local repository fixture");
         fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_fast_forwards_only_the_checked_out_branch_after_confirmation() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        advance_remote_main(&git, &root);
+        let plan = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect("build a fast-forward pull plan");
+        assert!(plan.update_needed);
+        assert_eq!(plan.commits_to_receive.len(), 1);
+        assert!(confirm_pull_plan(&git, &plan, &pull_plan_token(&plan)).expect("confirm pull"));
+        assert_eq!(
+            branch_tip(&git, &root, "main").expect("read updated main"),
+            plan.remote_commit
+        );
+        assert_eq!(current_branch(&git, &root), "main");
+        assert!(
+            !super::git_for_repository(
+                &git,
+                &root,
+                [
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    "refs/remotes/origin/feature/push-test"
+                ]
+            )
+            .expect("inspect unrelated tracking ref")
+            .status
+            .success(),
+            "pull must fetch only the selected remote branch"
+        );
+        assert!(
+            !root.join(".git/FETCH_HEAD").exists(),
+            "pull must not update FETCH_HEAD"
+        );
+        let status = super::git_for_repository(&git, &root, ["status", "--porcelain"])
+            .expect("inspect worktree after fast-forward");
+        assert!(status.stdout.is_empty());
+        fs::remove_dir_all(root).expect("remove local repository fixture");
+        fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_confirmation_refuses_remote_movement_after_preview() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        advance_remote_main(&git, &root);
+        let old_plan = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect("build original pull plan");
+        let token = pull_plan_token(&old_plan);
+        advance_remote_main(&git, &root);
+        let new_plan = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect("recompute moved pull plan");
+        let error = confirm_pull_plan(&git, &new_plan, &token)
+            .expect_err("remote movement must invalidate the plan");
+        assert!(error.contains("preview changed"));
+        assert_eq!(
+            branch_tip(&git, &root, "main").expect("local main remains unchanged"),
+            old_plan.local_commit
+        );
+        fs::remove_dir_all(root).expect("remove local repository fixture");
+        fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_confirmation_refuses_checkout_movement_to_same_commit() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        advance_remote_main(&git, &root);
+        let plan = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect("build pull plan");
+        assert!(plan.update_needed);
+        let local_commit = plan.local_commit.clone();
+        let create = super::git_for_repository(
+            &git,
+            &root,
+            ["switch", "--create", "same-commit", local_commit.as_str()],
+        )
+        .expect("create another branch at the same commit");
+        assert!(create.status.success());
+
+        let error = confirm_pull_plan(&git, &plan, &pull_plan_token(&plan))
+            .expect_err("checkout movement must not redirect the update");
+        assert!(error.contains("checked-out branch changed"));
+        assert_eq!(current_branch(&git, &root), "same-commit");
+        assert_eq!(branch_tip(&git, &root, "main").unwrap(), local_commit);
+        assert_eq!(
+            branch_tip(&git, &root, "same-commit").unwrap(),
+            local_commit
+        );
+        fs::remove_dir_all(root).expect("remove local repository fixture");
+        fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_refuses_dirty_worktree_before_fetching_or_changing_refs() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        advance_remote_main(&git, &root);
+        let tracking_before = tracking_tip(&git, &root, "origin", "main");
+        fs::write(root.join("untracked.txt"), "keep this\n").expect("create untracked change");
+        let error = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect_err("dirty worktree must be refused");
+        assert!(error.contains("clean index and working tree"));
+        assert_eq!(
+            tracking_tip(&git, &root, "origin", "main"),
+            tracking_before,
+            "dirty preflight must happen before changing the remote-tracking ref"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("untracked.txt")).unwrap(),
+            "keep this\n"
+        );
+        fs::remove_dir_all(root).expect("remove local repository fixture");
+        fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_refuses_dirty_submodule_even_when_git_config_ignores_it() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        let child = root.join("nested-repo");
+        fs::create_dir_all(&child).expect("create nested repository directory");
+        assert!(
+            super::git_for_repository(&git, &child, ["init", "--initial-branch=main"])
+                .expect("initialize nested repository")
+                .status
+                .success()
+        );
+        for (key, value) in [
+            ("user.name", "Vapor Test"),
+            ("user.email", "vapor-test@example.invalid"),
+        ] {
+            assert!(
+                super::git_for_repository(&git, &child, ["config", key, value])
+                    .expect("configure nested repository identity")
+                    .status
+                    .success()
+            );
+        }
+        fs::write(child.join("README.md"), "nested initial\n")
+            .expect("write nested repository file");
+        assert!(
+            super::git_for_repository(&git, &child, ["add", "README.md"])
+                .expect("stage nested repository file")
+                .status
+                .success()
+        );
+        assert!(
+            super::git_for_repository(&git, &child, ["commit", "-m", "nested initial"])
+                .expect("commit nested repository file")
+                .status
+                .success()
+        );
+        let child_head = super::git_for_repository(&git, &child, ["rev-parse", "HEAD"])
+            .expect("read nested repository commit");
+        let child_head = String::from_utf8_lossy(&child_head.stdout)
+            .trim()
+            .to_owned();
+        fs::write(
+            root.join(".gitmodules"),
+            "[submodule \"nested-repo\"]\n\tpath = nested-repo\n\turl = ../nested-repo\n",
+        )
+        .expect("write submodule declaration");
+        assert!(
+            super::git_for_repository(&git, &root, ["add", ".gitmodules"])
+                .expect("stage submodule declaration")
+                .status
+                .success()
+        );
+        let cache_info = format!("160000,{child_head},nested-repo");
+        assert!(
+            super::git_for_repository(
+                &git,
+                &root,
+                ["update-index", "--add", "--cacheinfo", cache_info.as_str()]
+            )
+            .expect("stage nested repository gitlink")
+            .status
+            .success()
+        );
+        assert!(
+            super::git_for_repository(&git, &root, ["commit", "-m", "add nested repo"])
+                .expect("commit nested repo link")
+                .status
+                .success()
+        );
+        assert!(
+            super::git_for_repository(
+                &git,
+                &root,
+                ["config", "submodule.nested-repo.ignore", "all"]
+            )
+            .expect("configure Git to ignore submodule changes")
+            .status
+            .success()
+        );
+        fs::write(child.join("README.md"), "preserve this dirty submodule\n")
+            .expect("dirty initialized submodule");
+        let tracking_before = tracking_tip(&git, &root, "origin", "main");
+
+        let error = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect_err("dirty submodule must block pull");
+        assert!(error.contains("clean index and working tree"));
+        assert_eq!(tracking_tip(&git, &root, "origin", "main"), tracking_before);
+        assert_eq!(
+            fs::read_to_string(child.join("README.md")).unwrap(),
+            "preserve this dirty submodule\n"
+        );
+        fs::remove_dir_all(root).expect("remove local repository fixture");
+        fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_refuses_divergent_local_and_remote_history() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        commit_file(&git, &root, "local.txt", "local\n", "local-only commit");
+        advance_remote_main(&git, &root);
+        let error = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect_err("divergent history must be refused");
+        assert!(error.contains("diverged"));
+        fs::remove_dir_all(root).expect("remove local repository fixture");
+        fs::remove_dir_all(remote).expect("remove bare remote fixture");
+    }
+
+    #[test]
+    fn pull_refuses_ambiguous_urls_and_custom_upload_pack_before_fetch() {
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        let tracking_before = tracking_tip(&git, &root, "origin", "main");
+        let add_url = super::git_for_repository(
+            &git,
+            &root,
+            [
+                "remote",
+                "set-url",
+                "--add",
+                "origin",
+                remote.to_str().unwrap(),
+            ],
+        )
+        .expect("add second fetch URL");
+        assert!(add_url.status.success());
+        let error = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect_err("ambiguous remote URLs must be refused");
+        assert!(error.contains("exactly one"));
+        assert_eq!(
+            tracking_tip(&git, &root, "origin", "main"),
+            tracking_before,
+            "ambiguous URLs must be refused before fetching"
+        );
+        fs::remove_dir_all(root).expect("remove ambiguous-URL repository fixture");
+        fs::remove_dir_all(remote).expect("remove ambiguous-URL remote fixture");
+
+        let (root, remote, git) = repo_with_bare_remote();
+        switch_branch(&git, &root, "main");
+        let tracking_before = tracking_tip(&git, &root, "origin", "main");
+        let custom = super::git_for_repository(
+            &git,
+            &root,
+            ["config", "remote.origin.uploadpack", "custom-upload-pack"],
+        )
+        .expect("configure custom upload-pack");
+        assert!(custom.status.success());
+        let error = build_pull_plan(&git, "fixture".to_owned(), root.clone(), "origin", "main")
+            .expect_err("custom upload-pack must be refused");
+        assert!(error.contains("custom upload-pack"));
+        assert_eq!(
+            tracking_tip(&git, &root, "origin", "main"),
+            tracking_before,
+            "custom transport must be refused before fetching"
+        );
+        fs::remove_dir_all(root).expect("remove custom-transport repository fixture");
+        fs::remove_dir_all(remote).expect("remove custom-transport remote fixture");
     }
 
     #[test]

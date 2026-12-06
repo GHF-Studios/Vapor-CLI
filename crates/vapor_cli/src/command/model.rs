@@ -707,6 +707,12 @@ pub enum BranchCommand {
         #[command(subcommand)]
         command: BranchPushCommand,
     },
+    /// Preview or confirm a fast-forward update from one remote branch.
+    Pull {
+        /// Selected pull operation.
+        #[command(subcommand)]
+        command: BranchPullCommand,
+    },
     /// Inspect, start, attach, and integrate Vapor branch tasks across selected repositories.
     Task {
         /// Selected task operation.
@@ -742,6 +748,38 @@ pub enum BranchPushCommand {
         #[arg(long, required = true, value_name = "BRANCH")]
         branch: String,
         /// Token printed by a matching successful push preview.
+        #[arg(long, required = true, value_name = "TOKEN")]
+        confirm_plan: String,
+    },
+}
+
+/// A remote pull is previewed and explicitly confirmed for one checked-out branch.
+#[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
+pub enum BranchPullCommand {
+    /// Fetch one remote branch and show the exact fast-forward plan.
+    Preview {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing remote name.
+        #[arg(long, required = true, value_name = "REMOTE")]
+        remote: String,
+        /// Local branch to update; it must already be checked out.
+        #[arg(long, required = true, value_name = "BRANCH")]
+        branch: String,
+    },
+    /// Re-fetch the same branch and fast-forward only if the preview is unchanged.
+    Confirm {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing remote name.
+        #[arg(long, required = true, value_name = "REMOTE")]
+        remote: String,
+        /// Local branch to update; it must already be checked out.
+        #[arg(long, required = true, value_name = "BRANCH")]
+        branch: String,
+        /// Token printed by a matching successful pull preview.
         #[arg(long, required = true, value_name = "TOKEN")]
         confirm_plan: String,
     },
@@ -1428,8 +1466,9 @@ mod platform_ssh_parse_tests {
 #[cfg(test)]
 mod branch_command_parse_tests {
     use super::{
-        BranchCommand, BranchConflictChoice, BranchConflictCommand, BranchPushCommand,
-        BranchTaskCommand, BranchTaskLifetime, BranchTaskMergeStrategy, ShellCommand,
+        BranchCommand, BranchConflictChoice, BranchConflictCommand, BranchPullCommand,
+        BranchPushCommand, BranchTaskCommand, BranchTaskLifetime, BranchTaskMergeStrategy,
+        ShellCommand,
     };
     use clap::Parser;
 
@@ -1708,6 +1747,59 @@ mod branch_command_parse_tests {
                 "vapor",
                 "branch",
                 "push",
+                "confirm",
+                "--repository",
+                "Vapor-CLI",
+                "--remote",
+                "origin",
+                "--branch",
+                "dev"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn branch_pull_preview_and_confirmation_require_exact_scope() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "pull", "preview", "--repository", "Vapor-CLI", "--remote",
+                "origin", "--branch", "dev"
+            ])
+            .expect("pull preview parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Pull {
+                    command: BranchPullCommand::Preview {
+                        repository,
+                        remote,
+                        branch,
+                    }
+                }
+            } if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
+        ));
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor", "branch", "pull", "confirm", "--repository", "Vapor-CLI", "--remote",
+                "origin", "--branch", "dev", "--confirm-plan", "r1-0123456789abcdef"
+            ])
+            .expect("pull confirmation parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Pull {
+                    command: BranchPullCommand::Confirm {
+                        repository,
+                        remote,
+                        branch,
+                        confirm_plan,
+                    }
+                }
+            } if repository == "Vapor-CLI" && remote == "origin" && branch == "dev"
+                && confirm_plan == "r1-0123456789abcdef"
+        ));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "pull",
                 "confirm",
                 "--repository",
                 "Vapor-CLI",
