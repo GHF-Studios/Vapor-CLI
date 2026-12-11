@@ -157,7 +157,7 @@ fn print_human_profile(inventory: &DeveloperSetupInventory) {
         "Active App Instance: {}",
         inventory.roots.app_instance_root.display()
     );
-    println!("User Data: {}", inventory.roots.user_data.display());
+    println!("Vapor root: {}", inventory.roots.user_data.display());
     println!(
         "role: {}{}",
         inventory.role.role,

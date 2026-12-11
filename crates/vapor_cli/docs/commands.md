@@ -332,6 +332,26 @@ This is the read-only starting point for Vapor-managed branch workflows.
 Permanent and temporary branches are both supported; this command does not
 impose a repository-wide branch naming or retention policy.
 
+### `branch list [--repository NAME ...]`
+
+List local branches and cached remote-tracking refs for every registered
+repository, or for the explicitly selected repositories. The current local
+branch is marked. Remote-tracking refs are only local observations and may be
+stale until an explicit `branch refresh`. This command never contacts a remote.
+
+### `branch create --repository NAME --name BRANCH [--from REF]`
+
+Create one local branch at the current commit, or at the selected commit-ish
+when `--from` is supplied. Vapor validates the branch name and start point,
+does not configure an upstream, and leaves the current checkout unchanged.
+
+### `branch checkout --repository NAME --branch BRANCH`
+
+Switch to an existing local branch in one registered repository. The worktree
+must be clean and no Git operation may be in progress. Vapor uses Git's
+no-overwrite guard to preserve ignored files that would collide with the
+target branch.
+
 ### `branch refresh --repository NAME --remote REMOTE`
 
 Explicitly contact one configured remote in one registered repository and

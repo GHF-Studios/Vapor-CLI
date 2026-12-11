@@ -1,10 +1,10 @@
 # Content lifecycle
 
-Vapor content commands manage Workshop-backed runtime content in Vapor User
-Data. Source stays outside the app root; installed content is runtime material,
+Vapor content commands manage Workshop-backed runtime content inside the
+selected Vapor root. Source stays outside the app bundle; installed content is runtime material,
 not a Git checkout. The Steam app ships only the read-only default App bundle.
 
-## Vapor User Data layout
+## Selected Vapor root layout
 
 Generated content state uses this Vapor-owned layout:
 

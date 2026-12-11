@@ -1,78 +1,99 @@
-# Vapor home, user data, and source discovery
+# Vapor root and source discovery
 
-Vapor uses separate roots for its installed application, mutable data, authored
-source, and managed products. They have different owners and lifecycles.
+## One selected Vapor root
 
-1. **Vapor App Instance** is the immutable, versioned installed Vapor release.
-   The standalone layout stores releases under the OS-specific Vapor User Data
-   root at `apps/vapor/releases/<version>` and selects the active release with
-   `active.version`.
-2. **Vapor User Data** owns mutable toolchains, Cargo home and build outputs,
-   configuration, state, logs, caches, downloads, and generated output. Linux
-   uses `$XDG_DATA_HOME/vapor` when `XDG_DATA_HOME` is absolute, otherwise
-   `~/.local/share/vapor`; Windows uses `%LOCALAPPDATA%\Vapor`. An absolute
-   `VAPOR_USER_DATA_ROOT` overrides the managed-data root. `XDG_CONFIG_HOME`
-   applies only to configuration stored in the XDG config area; it does not
-   relocate toolchains, Cargo state, or build outputs. Existing
-   `~/Vapor/user-data` contents remain in place and are not migrated by setup or
-   repair.
-3. **Vapor Superworkspace** owns source checkouts. The canonical development
-   root is `~/Vapor` on Linux and `%USERPROFILE%\Vapor` on Windows, with
-    repositories under `sources/`. A `Superworkspace.vapor.toml` marker
-    identifies the root. It remains independent from the versioned App Instance
-    and managed User Data even when its conventional name includes “Vapor.”
-4. **Product root** is an external game or application installation explicitly
-   managed by Vapor. Loo-Cast's Steam install is a Packagepack mount; it is not
-   Vapor home and does not own Vapor tools, source, logs, or caches.
+First install requires an absolute folder selected by the owner. Vapor does not
+derive a fresh install location from `HOME`, XDG, `USERPROFILE`, or
+`LOCALAPPDATA`. The installer records the selected root with `Vapor-Root.toml`.
+An explicit `VAPOR_ROOT` process variable may pass that root to a bootstrap or
+child process; an installed executable can also discover the marker above its
+own path. An external Steam/depot launcher uses the one-line `.vapor-root`
+locator in the user's home when it cannot find the marker above itself. That
+file is only an external pointer to the explicitly selected root; it does not
+hold Vapor data or choose a default. `VAPOR_USER_DATA_ROOT` is a compatibility
+alias, not a second data root.
 
-`VAPOR_HOME` explicitly selects an installed App Instance for commands that
-need app context. Product adapters may receive `VAPOR_PRODUCT_ROOT`. Source
-selection is independent:
+All Vapor-owned files use the same relative tree on Linux and Windows:
+
+```text
+<root>/
+  apps/vapor/releases/<version>/
+  bin/                    tools/                    sources/
+  cache/                  targets/                  output/
+  config/                 content/                  data/state/
+  logs/                   tmp/
+```
+
+Cargo/Rustup homes, managed tools, downloads, extraction/staging, and temporary
+production work also belong under `<root>`. They must not fall back to XDG,
+LocalAppData, or OS temp/cache directories. The setup executable itself is a
+website bootstrap outside the root; it installs the signed app under
+`<root>/apps/vapor`.
+
+The canonical Superworkspace and Vapor-cloned first-party repositories live
+under `<root>/sources`. A user may explicitly open an authored project outside
+that tree. That project is a user-owned external workspace and is not included
+in the root's relocation/restore guarantee. Host OS registrations and host-owned
+dependencies, Steam product payloads, and OS desktop/PATH/registry links remain
+outside the root by ownership; they must not become alternate Vapor data roots.
+An external Steam/depot launcher reads the `.vapor-root` pointer when it
+cannot discover the selected root from its own path. After manually moving the
+whole root, run `vapor-installer app select-root --root <absolute-path>` (or use
+the Installer GUI's **Use this existing Vapor folder** action). Vapor checks
+the root marker and active release before updating only the pointer; the
+previous folder remains untouched and can be selected again to roll back.
+
+## App and source context
+
+`VAPOR_HOME` selects the immutable installed App Instance for commands that need
+app context. It is not the selected outer root. The root marker or `VAPOR_ROOT`
+selects the persistent tree that contains versioned app releases, tools,
+sources, state, caches, and output.
+
+Source selection is independent of the installed app:
 
 1. explicit source/root supplied to the command;
 2. the most-specific registered source containing the current directory;
 3. the remembered active source registered by `source open`;
-4. no source, leaving source-bound commands to request an explicit
-   `source open PATH`.
+4. no source, leaving source-bound commands to request `source open PATH`.
 
-`VAPOR_WORKSPACE`, when set, supplies explicit workspace context to workflows
-that support it; it does not relocate the canonical Superworkspace.
+`VAPOR_WORKSPACE`, when set, supplies workspace context to workflows that
+support it; it does not select or relocate the outer Vapor root.
 
 `source open PATH` and `source add PATH` canonicalize the path and locate the
-highest applicable root marker. `App-Source.vapor.toml` identifies a
-source/depot root; ordinary workspaces use `Workspace.vapor.toml`. A standalone
-content manifest is not a source root.
+highest applicable source marker. `App-Source.vapor.toml` identifies an
+application/depot root; ordinary workspaces use `Workspace.vapor.toml`. A
+standalone content manifest is not a source root.
 
-## Ownership boundary and migration status
+## Ownership and implementation checkpoint
 
-The installation marker identifies the App Instance; `App.vapor.toml` in a
-Steam product root cannot identify Vapor. User Data state stores source
-registration so switching App Instance versions does not lose the selected
-Superworkspace. Ordinary Vapor uninstall preserves User Data and authored
-source; explicit erase-all is a separate operation that removes registered
-Vapor-owned roots while preserving neighboring files.
+The selected root is intended to be the single home for every Vapor-owned
+runtime, toolchain, setup state, managed source checkout, and generated file.
+Explicit erase-all can remove Vapor-owned data and registered Vapor-managed
+source trees after a reviewable preview. Ordinary uninstall preserves the root's
+mutable data and authored source. It never removes Steam-owned product files.
 
-Core resolves the Superworkspace from its registered source location; its
-`sources_root()` is the `sources` directory below that root, not a directory
-inside an immutable App Instance. The canonical defaults are
-`~/Vapor/sources` and `%USERPROFILE%\Vapor\sources`. Mutable managed tools,
-Cargo state, build outputs, and caches use Vapor User Data (`$XDG_DATA_HOME/vapor`
-or `~/.local/share/vapor` on Linux, `%LOCALAPPDATA%\Vapor` on Windows). The
-small legacy `~/Vapor/user-data` tree is distinct and remains supported only
-where existing user state is registered; it is not the default managed-data
-root. These resolver changes are implemented in source; native Windows and
-fresh-install behavior still require validation.
+The explicit-root implementation is being exercised in the existing Linux
+checkout. Core source-state paths now use `<root>/data/state`; the stale tests
+that assumed `<root>/state` were corrected. SteamCMD subprocesses use the
+managed SteamCMD directory as their working directory, and Vapor child
+processes route `TMPDIR`, `TEMP`, and `TMP` to `<root>/tmp`.
 
-## Steam content mount
+The selected test root is `/mnt/storage_alpha/Vapor`, on the Btrfs volume
+mounted at `/mnt/storage_alpha`. The mount was confirmed read-write with about
+930 GiB free. The one current source-build target is
+`<root>/targets/path-reform` (about 4.1 GiB). `path-reform` is only a temporary
+`CARGO_TARGET_DIR` label for this migration; it is not a Vapor crate, Cargo
+profile, or canonical directory name. Cargo profiles such as `debug` and
+`release` are inside that directory. Keep using this existing target until the
+managed build path is settled; do not copy it or create another large target.
+No existing Linux install, source tree, or user data has been moved.
 
-The Loo-Cast Steam app is a local Packagepack source, not Vapor's installation.
-Its common depot contains `Packagepack.vapor.toml`; each OS depot contains one
-matching Packagepack executable and only its declared required runtime
-libraries. Steam starts the product binary directly. No Vapor locator or
-runtime is bundled. Removing Loo Cast through Steam leaves Vapor App Instance,
-User Data, and Superworkspace intact.
-
-Run source-bound commands after selecting a source with `source open PATH`.
-Vapor itself may start from any working directory; installed app context,
-mutable User Data, source selection, and product context are resolved through
-their respective roots rather than inferred from one shared “Vapor home.”
+The Steam depot launch scripts validate and read the external `.vapor-root`
+pointer, while the native Vapor Steam entrypoint resolves the active standalone
+release below that root. If no valid root is found, the depot's bundled
+chooser is launched instead of guessing a platform default. A future
+Vapor-managed move must refresh this pointer. Native Windows root selection,
+install/repair behavior, and runtime validation remain open. See the parent
+repository's explicit-root plan and the active `standalone-vapor-runtime`
+workstream for the current checkpoint.

@@ -623,6 +623,33 @@ pub enum SourceCommand {
 pub enum BranchCommand {
     /// Show branch and worktree state for each registered workspace repository.
     Status,
+    /// List local branches and cached remote-tracking refs without contacting remotes.
+    List {
+        /// Optional repeated exact repository names from `branch status`; omitted means all.
+        #[arg(long = "repository", alias = "repo", value_name = "NAME")]
+        repositories: Vec<String>,
+    },
+    /// Create a local branch without changing the current checkout.
+    Create {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// New local branch name.
+        #[arg(long, required = true, value_name = "BRANCH")]
+        name: String,
+        /// Commit-ish to create the branch from; omitted means the current commit.
+        #[arg(long, value_name = "REF")]
+        from: Option<String>,
+    },
+    /// Switch to an existing local branch in one registered repository.
+    Checkout {
+        /// Repository name exactly as shown by `branch status`.
+        #[arg(long, alias = "repo", required = true, value_name = "NAME")]
+        repository: String,
+        /// Existing local branch name.
+        #[arg(long, required = true, value_name = "BRANCH")]
+        branch: String,
+    },
     /// Explicitly refresh branch-tracking refs from one configured remote.
     Refresh {
         /// Repository name exactly as shown by `branch status`.
@@ -1480,6 +1507,61 @@ mod branch_command_parse_tests {
             ShellCommand::Branch {
                 command: BranchCommand::Status
             }
+        ));
+    }
+
+    #[test]
+    fn branch_list_accepts_optional_repeated_repository_selection() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "list",
+                "--repository",
+                "Vapor",
+                "--repo",
+                "Vapor-CLI"
+            ])
+            .expect("branch list parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::List { repositories }
+            } if repositories == ["Vapor", "Vapor-CLI"]
+        ));
+    }
+
+    #[test]
+    fn branch_create_and_checkout_require_exact_repository_and_branch_names() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "create",
+                "--repository",
+                "Vapor-CLI",
+                "--name",
+                "feature/workbench",
+                "--from",
+                "dev"
+            ])
+            .expect("branch create parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Create { repository, name, from }
+            } if repository == "Vapor-CLI" && name == "feature/workbench" && from.as_deref() == Some("dev")
+        ));
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "branch",
+                "checkout",
+                "--repository",
+                "Vapor-CLI",
+                "--branch",
+                "feature/workbench"
+            ])
+            .expect("branch checkout parses"),
+            ShellCommand::Branch {
+                command: BranchCommand::Checkout { repository, branch }
+            } if repository == "Vapor-CLI" && branch == "feature/workbench"
         ));
     }
 

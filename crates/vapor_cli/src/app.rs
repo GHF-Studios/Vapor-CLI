@@ -142,14 +142,17 @@ fn print_startup_overview(state: &ShellState) {
     println!("Status");
     println!("  App root: {}", installation.root().display());
     let runtime_tools_ready = [
-        installation
-            .user_data_root()
-            .join("state/installer/player.toml"),
-        installation
-            .root()
-            .join(".vapor/state/installer/player.toml"),
+        vapor_core::product_layout::state_root_for(&installation.user_data_root())
+            .ok()
+            .map(|state| state.join("installer/player.toml")),
+        Some(
+            installation
+                .root()
+                .join(".vapor/state/installer/player.toml"),
+        ),
     ]
     .into_iter()
+    .flatten()
     .find_map(|path| std::fs::read_to_string(path).ok())
     .is_some_and(|receipt| {
         receipt
@@ -258,7 +261,7 @@ fn parse_startup() -> Result<Startup, String> {
 }
 
 fn shell_only_error() -> String {
-    "this command must run inside the interactive Vapor shell\nhelp: run `vapor` to enter the shell, or put repeatable commands in Vapor User Data `resources/vapor/vapor-scripts/NAME.vapor` and run `vapor script run NAME`"
+    "this command must run inside the interactive Vapor shell\nhelp: run `vapor` to enter the shell, or put repeatable commands in the selected Vapor root's `resources/vapor/vapor-scripts/NAME.vapor` and run `vapor script run NAME`"
         .to_owned()
 }
 
@@ -267,7 +270,7 @@ fn shell_only_error() -> String {
     name = "vapor",
     bin_name = "vapor",
     about = "Open Vapor Shell or run a Vapor workflow command",
-    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools in User Data.\nUse source commands to choose the project you want Vapor to work with."
+    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools under the selected root.\nUse source commands to choose the project you want Vapor to work with."
 )]
 struct HostCommand {
     /// Capture this run for explicit private-test diagnostics handling.

@@ -10,8 +10,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const BOOTSTRAP_FAILURE: &str = "state/installer/bootstrap-failure.txt";
-
 pub(crate) struct InstallerBootstrapFailure {
     message: String,
     log: Option<PathBuf>,
@@ -30,7 +28,8 @@ impl InstallerBootstrapFailure {
 pub(crate) fn installer_bootstrap_failure(
     user_data_root: &Path,
 ) -> Option<InstallerBootstrapFailure> {
-    let source = fs::read_to_string(user_data_root.join(BOOTSTRAP_FAILURE)).ok()?;
+    let state_root = vapor_core::product_layout::state_root_for(user_data_root).ok()?;
+    let source = fs::read_to_string(state_root.join("installer/bootstrap-failure.txt")).ok()?;
     let mut lines = source.lines();
     let message = lines.next()?.trim();
     if message.is_empty() {
@@ -46,4 +45,46 @@ pub(crate) fn installer_bootstrap_failure(
         message: message.to_owned(),
         log,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::installer_bootstrap_failure;
+    use std::{fs, path::PathBuf};
+
+    fn temp_root(label: &str) -> PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("vapor-launch-state-{label}-{nonce}"))
+    }
+
+    #[test]
+    fn bootstrap_failure_reads_the_canonical_root_state_tree() {
+        let root = temp_root("canonical");
+        let path = root.join("data/state/installer/bootstrap-failure.txt");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "setup failed\nlogs/setup.log\n").unwrap();
+
+        let failure = installer_bootstrap_failure(&root).expect("failure record should load");
+        assert_eq!(failure.message(), "setup failed");
+        assert_eq!(failure.log(), Some(std::path::Path::new("logs/setup.log")));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bootstrap_failure_keeps_the_shared_legacy_state_fallback() {
+        let root = temp_root("legacy");
+        let path = root.join("state/installer/bootstrap-failure.txt");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "legacy failure\n").unwrap();
+
+        let failure =
+            installer_bootstrap_failure(&root).expect("legacy failure record should load");
+        assert_eq!(failure.message(), "legacy failure");
+
+        fs::remove_dir_all(root).unwrap();
+    }
 }

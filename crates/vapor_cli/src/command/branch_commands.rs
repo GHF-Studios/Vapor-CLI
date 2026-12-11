@@ -6,7 +6,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeSet, HashSet, hash_map::DefaultHasher},
+    collections::{HashSet, hash_map::DefaultHasher},
     ffi::OsString,
     fs,
     hash::{Hash, Hasher},
@@ -22,6 +22,15 @@ use vapor_core::{
 pub(super) fn execute(command: BranchCommand, state: &ShellState) -> Result<(), String> {
     match command {
         BranchCommand::Status => execute_status(state),
+        BranchCommand::List { repositories } => execute_list(&repositories, state),
+        BranchCommand::Create {
+            repository,
+            name,
+            from,
+        } => execute_create(&repository, &name, from.as_deref(), state),
+        BranchCommand::Checkout { repository, branch } => {
+            execute_checkout(&repository, &branch, state)
+        }
         BranchCommand::Refresh { repository, remote } => {
             execute_refresh(&repository, &remote, state)
         }
@@ -204,6 +213,130 @@ fn execute_status(state: &ShellState) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+fn execute_list(requested_repositories: &[String], state: &ShellState) -> Result<(), String> {
+    let superworkspace = registered_superworkspace(state)?;
+    let repository_names = superworkspace
+        .repositories
+        .iter()
+        .map(|repository| repository.name.clone())
+        .collect::<Vec<_>>();
+    let selected_names = if requested_repositories.is_empty() {
+        repository_names
+    } else {
+        select_repositories(&repository_names, requested_repositories)?
+    };
+    let git = git_provider::resolve()?;
+
+    println!("Vapor Branches");
+    println!("Superworkspace: {}", superworkspace.root.display());
+    println!("Git: {} ({})", git.path().display(), git.version());
+    for repository in superworkspace
+        .repositories
+        .iter()
+        .filter(|repository| selected_names.contains(&repository.name))
+    {
+        println!();
+        println!("{} [{}]", repository.name, repository.kind);
+        match list_branch_refs(&git, &repository.root) {
+            Ok(inventory) => print_branch_refs(&inventory),
+            Err(error) => {
+                println!("  refs: unavailable");
+                println!("  detail: {error}");
+            }
+        }
+    }
+    println!();
+    println!("Remote-tracking refs are cached observations and may be stale; nothing was fetched.");
+    Ok(())
+}
+
+fn execute_create(
+    repository_name: &str,
+    branch: &str,
+    from: Option<&str>,
+    state: &ShellState,
+) -> Result<(), String> {
+    let (repository, git) = selected_repository(repository_name, state)?;
+    let commit = create_local_branch(&git, &repository.root, branch, from)?;
+    println!(
+        "Created local branch '{branch}' in {} at {}. The current checkout was not changed.",
+        repository.name,
+        short_commit(&commit)
+    );
+    Ok(())
+}
+
+fn create_local_branch(
+    git: &GitProvider,
+    root: &Path,
+    branch: &str,
+    from: Option<&str>,
+) -> Result<String, String> {
+    vapor_core::git_workspace::create_local_branch(git, root, branch, from)
+}
+
+fn execute_checkout(repository_name: &str, branch: &str, state: &ShellState) -> Result<(), String> {
+    let (repository, git) = selected_repository(repository_name, state)?;
+    let already_current = switch_existing_local_branch(&git, &repository, branch)?;
+    if already_current {
+        println!(
+            "Branch '{branch}' is already checked out in {}.",
+            repository.name
+        );
+    } else {
+        println!(
+            "Checked out local branch '{branch}' in {}.",
+            repository.name
+        );
+    }
+    Ok(())
+}
+
+type BranchRefInventory = vapor_core::git_workspace::GitBranchInventory;
+
+fn list_branch_refs(git: &GitProvider, root: &Path) -> Result<BranchRefInventory, String> {
+    vapor_core::git_workspace::inspect_branch_refs(git, root)
+}
+
+fn print_branch_refs(inventory: &BranchRefInventory) {
+    print!("{}", format_branch_refs(inventory));
+}
+
+fn format_branch_refs(inventory: &BranchRefInventory) -> String {
+    let mut rendered = String::new();
+    if let Some(current) = &inventory.current {
+        rendered.push_str(&format!(
+            "  current: {}\n",
+            escape_terminal_controls(current)
+        ));
+    } else {
+        rendered.push_str("  current: detached HEAD\n");
+    }
+    rendered.push_str("  local:\n");
+    if inventory.local.is_empty() {
+        rendered.push_str("    (none)\n");
+    }
+    for branch in &inventory.local {
+        let marker = if inventory.current.as_deref() == Some(branch.as_str()) {
+            "*"
+        } else {
+            " "
+        };
+        rendered.push_str(&format!(
+            "    {marker} {}\n",
+            escape_terminal_controls(branch)
+        ));
+    }
+    rendered.push_str("  cached remote-tracking:\n");
+    if inventory.remote_tracking.is_empty() {
+        rendered.push_str("    (none)\n");
+    }
+    for branch in &inventory.remote_tracking {
+        rendered.push_str(&format!("      {}\n", escape_terminal_controls(branch)));
+    }
+    rendered
 }
 
 fn execute_changes(requested_repositories: &[String], state: &ShellState) -> Result<(), String> {
@@ -404,14 +537,6 @@ fn unmerged_entries(git: &GitProvider, root: &Path) -> Result<Vec<UnmergedEntry>
         });
     }
     Ok(entries)
-}
-
-fn unmerged_paths(git: &GitProvider, root: &Path) -> Result<Vec<String>, String> {
-    let paths = unmerged_entries(git, root)?
-        .into_iter()
-        .map(|entry| entry.path)
-        .collect::<BTreeSet<_>>();
-    Ok(paths.into_iter().collect())
 }
 
 fn show_conflict(git: &GitProvider, root: &Path, path: &str) -> Result<(), String> {
@@ -653,31 +778,17 @@ fn diff_selected_changes(
     staged: bool,
     paths: &[String],
 ) -> Result<String, String> {
-    if !paths.is_empty() {
-        validate_selected_paths(paths)?;
+    let scope = if staged {
+        vapor_core::git_workspace::GitDiffScope::Staged
+    } else {
+        vapor_core::git_workspace::GitDiffScope::Unstaged
+    };
+    let preview = vapor_core::git_workspace::inspect_diff(git, root, scope, paths)?;
+    let mut patch = preview.patch;
+    if preview.truncated {
+        patch.push_str("\n[Preview truncated at 256 KiB by Vapor.]\n");
     }
-    let mut arguments = vec![
-        OsString::from("--no-pager"),
-        OsString::from("--literal-pathspecs"),
-        OsString::from("diff"),
-        OsString::from("--no-ext-diff"),
-        OsString::from("--no-textconv"),
-        OsString::from("--no-color"),
-    ];
-    if staged {
-        arguments.push(OsString::from("--cached"));
-    }
-    if !paths.is_empty() {
-        arguments.push(OsString::from("--"));
-        arguments.extend(paths.iter().map(OsString::from));
-    }
-    let output = git_for_repository_args(git, root, arguments)?;
-    if !output.status.success() {
-        return Err(command_failure("could not read selected patch", &output));
-    }
-    Ok(escape_terminal_controls(&String::from_utf8_lossy(
-        &output.stdout,
-    )))
+    Ok(patch)
 }
 
 fn escape_terminal_controls(text: &str) -> String {
@@ -687,11 +798,27 @@ fn escape_terminal_controls(text: &str) -> String {
             escaped.push('\n');
         } else if character.is_control() {
             escaped.push_str(&format!("\\x{:02x}", character as u32));
+        } else if is_unicode_format_control(character) {
+            escaped.push_str(&format!("\\u{{{:x}}}", character as u32));
         } else {
             escaped.push(character);
         }
     }
     escaped
+}
+
+fn is_unicode_format_control(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x00ad
+            | 0x061c
+            | 0x180e
+            | 0x200b..=0x200f
+            | 0x202a..=0x202e
+            | 0x2060..=0x2064
+            | 0x2066..=0x206f
+            | 0xfeff
+    )
 }
 
 fn execute_commit(
@@ -1642,50 +1769,11 @@ fn selected_repository(
 }
 
 fn stage_selected_paths(git: &GitProvider, root: &Path, paths: &[String]) -> Result<(), String> {
-    validate_selected_paths(paths)?;
-    if merge_head(git, root)?.is_some() {
-        ensure_only_merge_in_progress(git, root)?;
-        let conflicts = unmerged_paths(git, root)?;
-        for path in paths {
-            if !conflicts.iter().any(|conflict| conflict == path) {
-                return Err(format!(
-                    "during a merge, staging is limited to exact unresolved paths; '{path}' is not currently conflicted"
-                ));
-            }
-        }
-    } else {
-        ensure_no_git_operation_in_progress(git, root)?;
-    }
-    let mut arguments = vec![
-        OsString::from("--literal-pathspecs"),
-        OsString::from("add"),
-        OsString::from("-A"),
-        OsString::from("--"),
-    ];
-    arguments.extend(paths.iter().map(OsString::from));
-    let output = git_for_repository_args(git, root, arguments)?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(command_failure(
-            "could not stage the selected paths",
-            &output,
-        ))
-    }
+    vapor_core::git_workspace::stage_paths(git, root, paths)
 }
 
 fn unstage_selected_paths(git: &GitProvider, root: &Path, paths: &[String]) -> Result<(), String> {
-    validate_selected_paths(paths)?;
-    ensure_no_git_operation_in_progress(git, root)?;
-    let output = git_for_repository_with_paths(git, root, ["reset", "--quiet", "HEAD"], paths)?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(command_failure(
-            "could not unstage the selected paths",
-            &output,
-        ))
-    }
+    vapor_core::git_workspace::unstage_paths(git, root, paths)
 }
 
 fn commit_selected_paths(
@@ -1694,89 +1782,7 @@ fn commit_selected_paths(
     message: &str,
     paths: &[String],
 ) -> Result<(), String> {
-    validate_selected_paths(paths)?;
-    if message.trim().is_empty() {
-        return Err("commit message cannot be empty".to_owned());
-    }
-    ensure_no_git_operation_in_progress(git, root)?;
-
-    let untracked = git_for_repository_with_paths(
-        git,
-        root,
-        ["ls-files", "--others", "--exclude-standard", "-z"],
-        paths,
-    )?;
-    if !untracked.status.success() {
-        return Err(command_failure(
-            "could not inspect untracked paths",
-            &untracked,
-        ));
-    }
-    if !untracked.stdout.is_empty() {
-        return Err(
-            "selected paths contain untracked files; stage every selected path before committing"
-                .to_owned(),
-        );
-    }
-
-    for path in paths {
-        let staged = git_for_repository_with_paths(
-            git,
-            root,
-            ["diff", "--cached", "--quiet"],
-            std::slice::from_ref(path),
-        )?;
-        match staged.status.code() {
-            Some(0) => {
-                return Err(format!(
-                    "selected path '{path}' has no staged changes; stage every selected path before committing"
-                ));
-            }
-            Some(1) => {}
-            _ => return Err(command_failure("could not inspect staged paths", &staged)),
-        }
-    }
-
-    let unstaged = git_for_repository_with_paths(
-        git,
-        root,
-        ["diff", "--quiet", "--ignore-submodules=dirty"],
-        paths,
-    )?;
-    match unstaged.status.code() {
-        Some(0) => {}
-        Some(1) => {
-            return Err(
-                "selected paths have unstaged changes; stage the final contents before committing"
-                    .to_owned(),
-            );
-        }
-        _ => {
-            return Err(command_failure(
-                "could not inspect unstaged paths",
-                &unstaged,
-            ));
-        }
-    }
-
-    let mut arguments = vec![
-        OsString::from("--literal-pathspecs"),
-        OsString::from("commit"),
-        OsString::from("--only"),
-        OsString::from("--message"),
-        OsString::from(message),
-        OsString::from("--"),
-    ];
-    arguments.extend(paths.iter().map(OsString::from));
-    let output = git_for_repository_args(git, root, arguments)?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(command_failure(
-            "could not commit the selected paths",
-            &output,
-        ))
-    }
+    vapor_core::git_workspace::commit_paths(git, root, message, paths)
 }
 
 fn validate_selected_paths(paths: &[String]) -> Result<(), String> {
@@ -2186,39 +2192,23 @@ fn checkout_linked_task_branch(
     root: &Path,
     link: &BranchTaskRepository,
 ) -> Result<(), String> {
-    validate_branch_name(git, &link.branch)?;
-    ensure_no_git_operation_in_progress(git, root)?;
-    let status = inspect_repository(
-        git,
-        &SuperworkspaceRepository {
-            name: link.name.clone(),
-            root: root.to_path_buf(),
-            kind: vapor_core::superworkspace::SuperworkspaceRepositoryKind::ContainerRepo,
-        },
-    )?;
-    if status.dirty {
-        return Err(
-            "worktree has uncommitted changes; commit or stash them before switching branches"
-                .to_owned(),
-        );
-    }
-    ensure_local_branch_exists(git, root, &link.branch)?;
-    if status.branch.as_deref() == Some(&link.branch) {
+    let repository = SuperworkspaceRepository {
+        name: link.name.clone(),
+        root: root.to_path_buf(),
+        kind: vapor_core::superworkspace::SuperworkspaceRepositoryKind::ContainerRepo,
+    };
+    if switch_existing_local_branch(git, &repository, &link.branch)? {
         println!("Task branch '{}' is already checked out.", link.branch);
-        return Ok(());
-    }
-    let switch = git_for_repository(
-        git,
-        root,
-        ["switch", "--no-overwrite-ignore", "--", &link.branch],
-    )?;
-    if !switch.status.success() {
-        return Err(command_failure(
-            "could not check out the saved task branch",
-            &switch,
-        ));
     }
     Ok(())
+}
+
+fn switch_existing_local_branch(
+    git: &GitProvider,
+    repository: &SuperworkspaceRepository,
+    branch: &str,
+) -> Result<bool, String> {
+    vapor_core::git_workspace::checkout_local_branch(git, &repository.root, branch)
 }
 
 fn continue_task_merge(id: &str, repository_name: &str, state: &ShellState) -> Result<(), String> {
@@ -2247,34 +2237,12 @@ fn finish_task_merge(
     id: &str,
     link: &BranchTaskRepository,
 ) -> Result<(), String> {
-    let (base_commit, task_commit) = validate_task_merge_state(git, root, link)?;
-    if !unmerged_entries(git, root)?.is_empty() {
-        return Err("unresolved paths remain; inspect them with `branch conflict show` and resolve or stage each path first".to_owned());
-    }
-    let commit = git_for_repository(git, root, ["commit", "--no-edit"])?;
-    if !commit.status.success() {
-        return Err(command_failure(
-            "could not finish the saved task merge",
-            &commit,
-        ));
-    }
-    let parents = git_for_repository(git, root, ["rev-list", "--parents", "-n", "1", "HEAD"])?;
-    if !parents.status.success() {
-        return Err(command_failure(
-            "merge committed, but its parents could not be verified",
-            &parents,
-        ));
-    }
-    let parents = String::from_utf8_lossy(&parents.stdout)
-        .split_ascii_whitespace()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    if parents.len() != 3 || parents[1] != base_commit || parents[2] != task_commit {
-        return Err(
-            "merge commit was created, but its parent commits do not match the saved task plan"
-                .to_owned(),
-        );
-    }
+    vapor_core::git_workspace::continue_saved_task_merge(
+        git,
+        root,
+        id,
+        &core_task_merge_link(link),
+    )?;
     println!("Completed task '{id}' merge in {}.", link.name);
     println!("The task branch was retained; no remote was contacted.");
     Ok(())
@@ -2305,17 +2273,20 @@ fn abort_task_merge_for_repository(
     id: &str,
     link: &BranchTaskRepository,
 ) -> Result<(), String> {
-    validate_task_merge_state(git, root, link)?;
-    let abort = git_for_repository(git, root, ["merge", "--abort"])?;
-    if !abort.status.success() {
-        return Err(command_failure(
-            "could not abort the saved task merge",
-            &abort,
-        ));
-    }
+    vapor_core::git_workspace::abort_saved_task_merge(git, root, id, &core_task_merge_link(link))?;
     println!("Aborted task '{id}' merge in {}.", link.name);
     println!("Git restored the pre-merge checkout; no remote was contacted.");
     Ok(())
+}
+
+fn core_task_merge_link(
+    link: &BranchTaskRepository,
+) -> vapor_core::git_workspace::SavedTaskMergeLink {
+    vapor_core::git_workspace::SavedTaskMergeLink {
+        branch: link.branch.clone(),
+        base_branch: link.base_branch.clone(),
+        base_commit: link.base_commit.clone(),
+    }
 }
 
 fn validate_task_merge_state(
@@ -2878,7 +2849,7 @@ fn ensure_local_branch_exists(git: &GitProvider, root: &Path, branch: &str) -> R
     if output.status.success() {
         Ok(())
     } else if output.status.code() == Some(1) {
-        Err(format!("recorded local branch '{branch}' is missing"))
+        Err(format!("local branch '{branch}' does not exist"))
     } else {
         Err(command_failure(
             "could not inspect a recorded branch",
@@ -3635,19 +3606,6 @@ fn git_for_repository<const N: usize>(
     arguments: [&str; N],
 ) -> Result<std::process::Output, String> {
     git_for_repository_args(git, root, arguments.into_iter().map(OsString::from))
-}
-
-fn git_for_repository_with_paths<const N: usize>(
-    git: &GitProvider,
-    root: &Path,
-    arguments: [&str; N],
-    paths: &[String],
-) -> Result<std::process::Output, String> {
-    let mut command = vec![OsString::from("--literal-pathspecs")];
-    command.extend(arguments.into_iter().map(OsString::from));
-    command.push(OsString::from("--"));
-    command.extend(paths.iter().map(OsString::from));
-    git_for_repository_args(git, root, command)
 }
 
 fn git_for_repository_args<I, S>(
@@ -5624,6 +5582,176 @@ mod tests {
     }
 
     #[test]
+    fn branch_list_reports_local_and_cached_remote_refs_without_fetching() {
+        let (root, git) = initialized_git_repo();
+        make_task_branch(&git, &root, "feature/local", "local.txt", "local\n");
+        let head = super::branch_tip(&git, &root, "main").expect("read main tip");
+        assert!(
+            super::git_for_repository(
+                &git,
+                &root,
+                ["update-ref", "refs/remotes/origin/cached", head.as_str()]
+            )
+            .expect("add cached tracking ref")
+            .status
+            .success()
+        );
+        assert!(
+            super::git_for_repository(
+                &git,
+                &root,
+                [
+                    "symbolic-ref",
+                    "refs/remotes/origin/HEAD",
+                    "refs/remotes/origin/cached"
+                ]
+            )
+            .expect("add remote default-branch pointer")
+            .status
+            .success()
+        );
+
+        let inventory = super::list_branch_refs(&git, &root).expect("list branch refs");
+        assert_eq!(inventory.current.as_deref(), Some("main"));
+        assert_eq!(inventory.local, ["feature/local", "main"]);
+        assert_eq!(inventory.remote_tracking, ["origin/cached"]);
+        assert!(!root.join(".git/FETCH_HEAD").exists());
+        assert_eq!(current_branch(&git, &root), "main");
+        fs::remove_dir_all(root).expect("remove repository fixture");
+    }
+
+    #[test]
+    fn branch_ref_display_escapes_unicode_format_controls() {
+        let inventory = super::BranchRefInventory {
+            current: Some("topic/\u{202e}txt".to_owned()),
+            local: vec!["feature/\u{202e}reversed".to_owned()],
+            remote_tracking: vec!["origin/feature/\u{2066}hidden\u{2069}".to_owned()],
+        };
+
+        let rendered = super::format_branch_refs(&inventory);
+
+        assert!(!rendered.contains('\u{202e}'));
+        assert!(!rendered.contains('\u{2066}'));
+        assert!(!rendered.contains('\u{2069}'));
+        assert!(rendered.contains(r"\u{202e}"));
+        assert!(rendered.contains(r"\u{2066}"));
+        assert!(rendered.contains(r"\u{2069}"));
+    }
+
+    #[test]
+    fn branch_create_uses_head_or_explicit_commit_without_switching() {
+        let (root, git) = initialized_git_repo();
+        let main = super::branch_tip(&git, &root, "main").expect("read initial commit");
+        super::create_local_branch(&git, &root, "feature/from-head", None)
+            .expect("create branch from HEAD");
+        assert_eq!(
+            super::branch_tip(&git, &root, "feature/from-head").expect("read new branch"),
+            main
+        );
+
+        commit_file(&git, &root, "next.txt", "next\n", "next commit");
+        let explicit = super::branch_tip(&git, &root, "main").expect("read updated main");
+        super::create_local_branch(&git, &root, "feature/from-ref", Some("HEAD~0"))
+            .expect("create branch from explicit commit-ish");
+        assert_eq!(
+            super::branch_tip(&git, &root, "feature/from-ref").expect("read explicit branch"),
+            explicit
+        );
+        assert_eq!(current_branch(&git, &root), "main");
+        assert!(
+            super::create_local_branch(&git, &root, "feature/from-ref", None)
+                .expect_err("duplicate branch is refused")
+                .contains("already exists")
+        );
+        assert!(
+            super::create_local_branch(&git, &root, "bad..name", None)
+                .expect_err("invalid ref is refused")
+                .contains("not a valid Git branch name")
+        );
+        fs::remove_dir_all(root).expect("remove repository fixture");
+    }
+
+    #[test]
+    fn ordinary_checkout_refuses_dirty_or_active_repositories_and_ignored_collisions() {
+        let (root, git) = initialized_git_repo();
+        make_task_branch(&git, &root, "feature/switch", "task.txt", "task work\n");
+        let repository = super::SuperworkspaceRepository {
+            name: "fixture".to_owned(),
+            root: root.clone(),
+            kind: vapor_core::superworkspace::SuperworkspaceRepositoryKind::ContainerRepo,
+        };
+
+        assert!(
+            !super::switch_existing_local_branch(&git, &repository, "feature/switch")
+                .expect("switch clean checkout")
+        );
+        assert_eq!(current_branch(&git, &root), "feature/switch");
+        assert!(
+            super::switch_existing_local_branch(&git, &repository, "feature/switch")
+                .expect("already current branch is a no-op")
+        );
+
+        switch_branch(&git, &root, "main");
+        fs::write(root.join("local.txt"), "keep me\n").expect("write dirty file");
+        assert!(
+            super::switch_existing_local_branch(&git, &repository, "feature/switch")
+                .expect_err("dirty worktree blocks checkout")
+                .contains("uncommitted changes")
+        );
+        fs::remove_file(root.join("local.txt")).expect("restore clean checkout");
+
+        fs::create_dir(root.join(".git/rebase-merge")).expect("mark paused rebase");
+        assert!(
+            super::switch_existing_local_branch(&git, &repository, "feature/switch")
+                .expect_err("active operation blocks checkout")
+                .contains("rebase-merge")
+        );
+        fs::remove_dir_all(root.join(".git/rebase-merge")).expect("clear paused rebase marker");
+
+        fs::write(root.join(".gitignore"), "ignored.txt\n").expect("write ignore rule");
+        assert!(
+            super::git_for_repository(&git, &root, ["add", ".gitignore"])
+                .expect("stage ignore rule")
+                .status
+                .success()
+        );
+        assert!(
+            super::git_for_repository(&git, &root, ["commit", "-m", "ignore fixture"])
+                .expect("commit ignore rule")
+                .status
+                .success()
+        );
+        switch_branch(&git, &root, "feature/switch");
+        fs::write(root.join("ignored.txt"), "branch content\n")
+            .expect("write tracked branch collision");
+        assert!(
+            super::git_for_repository(&git, &root, ["add", "ignored.txt"])
+                .expect("stage branch collision")
+                .status
+                .success()
+        );
+        assert!(
+            super::git_for_repository(&git, &root, ["commit", "-m", "branch collision"])
+                .expect("commit branch collision")
+                .status
+                .success()
+        );
+        switch_branch(&git, &root, "main");
+        fs::write(root.join("ignored.txt"), "keep ignored data\n")
+            .expect("write ignored collision");
+        assert!(
+            super::switch_existing_local_branch(&git, &repository, "feature/switch")
+                .expect_err("ignored collision blocks checkout")
+                .contains("ignored")
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("ignored.txt")).unwrap(),
+            "keep ignored data\n"
+        );
+        fs::remove_dir_all(root).expect("remove repository fixture");
+    }
+
+    #[test]
     fn saved_task_checkout_rejects_dirty_or_in_progress_repositories() {
         let (root, git) = initialized_git_repo();
         let branch = "feature/task";
@@ -5693,7 +5821,7 @@ mod tests {
         let error =
             super::checkout_linked_task_branch(&git, &root, &task_repository("feature/task"))
                 .expect_err("ignored-file collision blocks checkout");
-        assert!(error.contains("could not check out"));
+        assert!(error.contains("ignored"));
         assert_eq!(
             fs::read_to_string(root.join("ignored.txt")).expect("read preserved ignored file"),
             "preserve this local file\n"
@@ -5749,6 +5877,8 @@ mod tests {
         let plan =
             super::preflight_integration(&git, &link, &root, super::BranchTaskMergeStrategy::Merge)
                 .expect("conflict is included in the reviewable plan");
+        let mut link = link;
+        link.base_commit = plan.target_commit.clone();
         assert_eq!(plan.disposition, super::IntegrationDisposition::Conflicts);
         let token = super::integration_preview_token(
             "task-conflict",
@@ -5842,6 +5972,8 @@ mod tests {
         let plan =
             super::preflight_integration(&git, &link, &root, super::BranchTaskMergeStrategy::Merge)
                 .expect("modify/delete conflict is reviewable");
+        let mut link = link;
+        link.base_commit = plan.target_commit.clone();
         assert_eq!(plan.disposition, super::IntegrationDisposition::Conflicts);
         super::apply_integration_plan(&git, &plan, super::BranchTaskMergeStrategy::Merge)
             .expect_err("start the modify/delete conflict");
@@ -5874,6 +6006,8 @@ mod tests {
         let plan =
             super::preflight_integration(&git, &link, &root, super::BranchTaskMergeStrategy::Merge)
                 .expect("classify conflicting merge");
+        let mut link = link;
+        link.base_commit = plan.target_commit.clone();
         super::apply_integration_plan(&git, &plan, super::BranchTaskMergeStrategy::Merge)
             .expect_err("start the saved task merge");
 
@@ -5902,6 +6036,8 @@ mod tests {
         let plan =
             super::preflight_integration(&git, &link, &root, super::BranchTaskMergeStrategy::Merge)
                 .expect("classify conflicting merge");
+        let mut link = link;
+        link.base_commit = plan.target_commit.clone();
         let _ = super::apply_integration_plan(&git, &plan, super::BranchTaskMergeStrategy::Merge)
             .expect_err("start merge conflict");
 
@@ -5932,6 +6068,8 @@ mod tests {
         let plan =
             super::preflight_integration(&git, &link, &root, super::BranchTaskMergeStrategy::Merge)
                 .expect("classify conflicting merge");
+        let mut link = link;
+        link.base_commit = plan.target_commit.clone();
         let _ = super::apply_integration_plan(&git, &plan, super::BranchTaskMergeStrategy::Merge)
             .expect_err("start merge conflict");
 
