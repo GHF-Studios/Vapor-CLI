@@ -372,6 +372,40 @@ where
     ))
 }
 
+fn find_candidate_release<F>(tag: &str, gh: &mut F) -> Result<Option<Value>, String>
+where
+    F: FnMut(&[OsString]) -> Result<Vec<u8>, String>,
+{
+    // Pending draft tags are absent from GET releases/tags/TAG. The authenticated
+    // inventory includes drafts; --paginate emits one JSON array per API page.
+    let bytes = gh(&[
+        OsString::from("api"),
+        OsString::from("--paginate"),
+        OsString::from(format!("repos/{REPOSITORY}/releases?per_page=100")),
+    ])?;
+    let mut matched = None;
+    let mut saw_page = false;
+    for page in serde_json::Deserializer::from_slice(&bytes).into_iter::<Vec<Value>>() {
+        let page = page.map_err(|error| format!("invalid GitHub release inventory: {error}"))?;
+        saw_page = true;
+        for release in page {
+            if release["tag_name"].as_str() == Some(tag) {
+                if matched.is_some() {
+                    return Err(
+                        "multiple releases match the exact candidate tag; submission refused"
+                            .into(),
+                    );
+                }
+                matched = Some(release);
+            }
+        }
+    }
+    if !saw_page {
+        return Err("GitHub release inventory returned no JSON pages".into());
+    }
+    Ok(matched)
+}
+
 fn submit<F>(directory: &Path, manifest: &Value, gh: &mut F) -> Result<(), String>
 where
     F: FnMut(&[OsString]) -> Result<Vec<u8>, String>,
@@ -406,10 +440,9 @@ where
                 .into(),
         );
     }
-    let endpoint = format!("repos/{REPOSITORY}/releases/tags/{tag}");
-    let release = match gh(&call(&["api", &endpoint])) {
-        Ok(bytes) => serde_json::from_slice::<Value>(&bytes).map_err(|error| error.to_string())?,
-        Err(_) => {
+    let release = match find_candidate_release(&tag, gh)? {
+        Some(release) => release,
+        None => {
             gh(&call(&[
                 "release",
                 "create",
@@ -426,8 +459,9 @@ where
                     "Unsigned local Vapor candidate {id}; source {commit}. Protected hosted gates are required before publication."
                 ),
             ]))?;
-            serde_json::from_slice::<Value>(&gh(&call(&["api", &endpoint]))?)
-                .map_err(|error| error.to_string())?
+            find_candidate_release(&tag, gh)?.ok_or(
+                "created candidate draft is absent from the authenticated release inventory",
+            )?
         }
     };
     if release["draft"] != true
@@ -532,7 +566,7 @@ mod tests {
                     .collect::<Vec<_>>();
                 let response = match args.first().map(String::as_str) {
                     Some("api") if args[1].contains("/commits/") => COMMIT.as_bytes().to_vec(),
-                    Some("api") => serde_json::to_vec(&draft()).unwrap(),
+                    Some("api") => serde_json::to_vec(&json!([draft()])).unwrap(),
                     _ => Vec::new(),
                 };
                 calls.push(args);
@@ -575,10 +609,165 @@ mod tests {
     }
 
     #[test]
+    fn candidate_submission_discovers_created_draft_and_reuses_it_on_resume() {
+        let mut created = false;
+        let mut calls = Vec::new();
+        let mut gh = |args: &[OsString]| {
+            let args = args
+                .iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            let response = if args[0] == "api" && args[1].contains("/commits/") {
+                COMMIT.as_bytes().to_vec()
+            } else if args[0] == "api" {
+                assert_eq!(
+                    &args[1..],
+                    &[
+                        "--paginate",
+                        &format!("repos/{REPOSITORY}/releases?per_page=100")
+                    ]
+                );
+                // The exact draft can be on a later page. No pending-tag REST endpoint exists.
+                let mut pages = serde_json::to_vec(&json!([{"tag_name":"unrelated"}])).unwrap();
+                pages.extend(
+                    serde_json::to_vec(&if created { json!([draft()]) } else { json!([]) })
+                        .unwrap(),
+                );
+                pages
+            } else {
+                if args.starts_with(&["release".into(), "create".into()]) {
+                    assert!(!created, "resume must reuse the existing exact draft");
+                    created = true;
+                }
+                Vec::new()
+            };
+            calls.push(args);
+            Ok(response)
+        };
+        submit(
+            Path::new("/selected/output/candidates/test"),
+            &manifest(),
+            &mut gh,
+        )
+        .unwrap();
+        submit(
+            Path::new("/selected/output/candidates/test"),
+            &manifest(),
+            &mut gh,
+        )
+        .unwrap();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|args| args.starts_with(&["release".into(), "create".into()]))
+                .count(),
+            1
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|args| args.starts_with(&["release".into(), "upload".into()]))
+                .count(),
+            2
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|args| args.starts_with(&["workflow".into(), "run".into()]))
+                .count(),
+            2
+        );
+        let create = calls
+            .iter()
+            .find(|args| args.starts_with(&["release".into(), "create".into()]))
+            .unwrap();
+        assert!(create.iter().any(|arg| arg == "--draft"));
+        assert!(create.windows(2).any(|args| args == ["--target", COMMIT]));
+        let discovery_positions = calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, args)| {
+                args.starts_with(&["api".into(), "--paginate".into()])
+                    .then_some(index)
+            })
+            .collect::<Vec<_>>();
+        let created_at = calls
+            .iter()
+            .position(|args| args.starts_with(&["release".into(), "create".into()]))
+            .unwrap();
+        let uploaded_at = calls
+            .iter()
+            .position(|args| args.starts_with(&["release".into(), "upload".into()]))
+            .unwrap();
+        assert_eq!(discovery_positions.len(), 3);
+        assert!(discovery_positions[0] < created_at);
+        assert!(created_at < discovery_positions[1] && discovery_positions[1] < uploaded_at);
+    }
+
+    #[test]
+    fn candidate_submission_refuses_ambiguous_or_malformed_inventory() {
+        for inventory in [
+            Vec::new(),
+            b"not json".to_vec(),
+            serde_json::to_vec(&json!([draft(), draft()])).unwrap(),
+        ] {
+            let mut mutated = false;
+            let result = submit(Path::new("unused"), &manifest(), &mut |args| {
+                let args = args
+                    .iter()
+                    .map(|arg| arg.to_string_lossy())
+                    .collect::<Vec<_>>();
+                if args[0] == "api" && args[1].contains("/commits/") {
+                    return Ok(COMMIT.as_bytes().to_vec());
+                }
+                if args[0] == "api" {
+                    return Ok(inventory.clone());
+                }
+                if args[0] != "auth" {
+                    mutated = true;
+                }
+                Ok(Vec::new())
+            });
+            assert!(result.is_err());
+            assert!(!mutated);
+        }
+    }
+
+    #[test]
+    fn candidate_submission_preserves_release_listing_errors_without_creation() {
+        for failure in [
+            "HTTP 403: repository access denied",
+            "HTTP 404: repository unavailable",
+            "network timeout",
+        ] {
+            let mut mutated = false;
+            let error = submit(Path::new("unused"), &manifest(), &mut |args| {
+                let args = args
+                    .iter()
+                    .map(|arg| arg.to_string_lossy())
+                    .collect::<Vec<_>>();
+                if args[0] == "api" && args[1].contains("/commits/") {
+                    return Ok(COMMIT.as_bytes().to_vec());
+                }
+                if args[0] == "api" {
+                    return Err(failure.into());
+                }
+                if args[0] != "auth" {
+                    mutated = true;
+                }
+                Ok(Vec::new())
+            })
+            .unwrap_err();
+            assert_eq!(error, failure);
+            assert!(!mutated);
+        }
+    }
+
+    #[test]
     fn candidate_submission_refuses_published_or_unrelated_releases() {
         for bad_draft in [
-            json!({"draft":false}),
-            json!({"draft":true,"tag_name":"another-tag","target_commitish":COMMIT}),
+            json!({"draft":false,"tag_name":"vapor-candidate-abc123","target_commitish":COMMIT}),
+            json!({"draft":true,"tag_name":"vapor-candidate-abc123","target_commitish":"another-source"}),
             json!({"draft":true,"tag_name":"vapor-candidate-abc123","target_commitish":COMMIT,"assets":[{"name":"unrelated.zip"}]}),
         ] {
             let mut mutated = false;
@@ -591,7 +780,7 @@ mod tests {
                     return Ok(if args[1].contains("/commits/") {
                         COMMIT.as_bytes().to_vec()
                     } else {
-                        serde_json::to_vec(&bad_draft).unwrap()
+                        serde_json::to_vec(&json!([bad_draft])).unwrap()
                     });
                 }
                 if args[0] != "auth" {
