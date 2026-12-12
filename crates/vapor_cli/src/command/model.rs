@@ -1031,6 +1031,15 @@ pub enum RootCommand {
         #[arg(long, value_name = "DIRECTORY")]
         submit_existing: Option<PathBuf>,
     },
+    /// Publish an exact signed candidate produced by a successful hosted validation run.
+    PublishCandidate {
+        /// Exact local candidate draft tag, including the vapor-candidate- prefix.
+        #[arg(long)]
+        candidate_tag: String,
+        /// Successful validation workflow run whose signed artifact should be published.
+        #[arg(long)]
+        validation_run_id: u64,
+    },
     /// Stage release outputs as a standalone Vapor app under Vapor User Data.
     StageStandalone {
         /// Rust target triple to include. May be repeated.
@@ -2238,6 +2247,27 @@ mod candidate_parse_tests {
                 "--submit-existing",
                 "saved",
                 "--submit"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn publish_candidate_requires_exact_tag_and_validation_run_id() {
+        assert!(matches!(ShellCommand::try_parse_from([
+            "vapor", "root", "publish-candidate", "--candidate-tag",
+            "vapor-candidate-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "--validation-run-id", "12345"
+        ]).unwrap(), ShellCommand::Root { command: RootCommand::PublishCandidate {
+            candidate_tag, validation_run_id: 12345,
+        }} if candidate_tag.starts_with("vapor-candidate-")));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "publish-candidate",
+                "--candidate-tag",
+                "vapor-candidate-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             ])
             .is_err()
         );

@@ -800,15 +800,27 @@ area. It contains `candidate.json`, `vapor-linux.tar.gz`, and
 `vapor-windows.tar.gz`. The command prints its path, version, commit, and archive
 SHA-256 digests. The default operation works locally without GitHub credentials.
 
-`--submit` explicitly requests upload and protected hosted verification/publication.
+`--submit` explicitly uploads the candidate and requests protected hosted
+verification/signing and native Linux/Windows lifecycle gates. It does not
+publish.
 It requires authenticated GitHub CLI (`gh`) contents-write and actions-write
 access to `GHF-Studios/Vapor-Client`, and the source commit must already be pushed.
 It creates or resumes an exact candidate draft tagged `vapor-candidate-CANDIDATE_ID`,
 uploads only the three fixed assets, and dispatches `vapor-stable-release.yml`
-from `main` with `validation=publish` and the exact `candidate_tag`. An existing
-published release, unrelated draft identity, or unexpected assets is refused.
-Hosted verification, signing, both native lifecycle gates, and the protected
-publisher determine whether a release can become stable.
+from `main` with `validation=validate-candidate` and the exact `candidate_tag`.
+An existing published release, unrelated draft identity, or unexpected assets
+is refused. Successful validation retains one signed candidate artifact for 30
+days. Review the completed native gates before publishing.
+
+### `root publish-candidate --candidate-tag TAG --validation-run-id RUN_ID`
+
+Explicitly request stable publication of a signed candidate from a successful
+hosted validation run. This dispatches `vapor-stable-release.yml` from protected
+`main`; the publish operation verifies that the named run completed successfully
+from this workflow on `main`, retrieves the candidate-bound artifact, verifies
+both release signatures and archive digests against `candidate.json`, then calls
+the protected publisher. It never rebuilds or signs new bytes. The validation
+artifact must still be within its 30-day retention period.
 
 ### `root candidate --submit-existing DIRECTORY`
 

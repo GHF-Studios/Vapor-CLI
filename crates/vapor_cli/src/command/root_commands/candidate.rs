@@ -16,6 +16,7 @@ const ASSETS: [&str; 3] = [
     "vapor-linux.tar.gz",
     "vapor-windows.tar.gz",
 ];
+const CANDIDATE_TAG_PREFIX: &str = "vapor-candidate-";
 
 pub(super) fn targets() -> Vec<String> {
     ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnullvm"]
@@ -340,7 +341,7 @@ fn print_summary(directory: &Path, manifest: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn run_gh(args: &[OsString]) -> Result<Vec<u8>, String> {
+pub(super) fn run_gh(args: &[OsString]) -> Result<Vec<u8>, String> {
     checked(
         "GitHub candidate submission",
         Command::new("gh")
@@ -498,11 +499,61 @@ where
         "--ref",
         "main",
         "--field",
-        "validation=publish",
+        "validation=validate-candidate",
         "--field",
         &format!("candidate_tag={tag}"),
     ]))?;
-    println!("Submitted draft {tag}; protected hosted verification/publication requested on main.");
+    println!(
+        "Submitted draft {tag}; hosted signing and native validation requested on main. Publication remains a separate operation."
+    );
+    Ok(())
+}
+
+pub(super) fn publish_validated_candidate<F>(
+    candidate_tag: &str,
+    validation_run_id: u64,
+    mut gh: F,
+) -> Result<(), String>
+where
+    F: FnMut(&[OsString]) -> Result<Vec<u8>, String>,
+{
+    let candidate_id = candidate_tag
+        .strip_prefix(CANDIDATE_TAG_PREFIX)
+        .ok_or("candidate tag must start with vapor-candidate-")?;
+    if candidate_id.len() != 64
+        || !candidate_id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err("candidate tag must contain the 64-character candidate digest".into());
+    }
+    if validation_run_id == 0 {
+        return Err("validation run ID must be positive".into());
+    }
+    gh(&[
+        "auth".into(),
+        "status".into(),
+        "--hostname".into(),
+        "github.com".into(),
+    ])?;
+    gh(&[
+        "workflow".into(),
+        "run".into(),
+        "vapor-stable-release.yml".into(),
+        "--repo".into(),
+        REPOSITORY.into(),
+        "--ref".into(),
+        "main".into(),
+        "--field".into(),
+        "validation=publish-candidate".into(),
+        "--field".into(),
+        format!("candidate_tag={candidate_tag}").into(),
+        "--field".into(),
+        format!("validation_run_id={validation_run_id}").into(),
+    ])?;
+    println!(
+        "Requested publication for {candidate_tag} from successful validation run {validation_run_id}."
+    );
     Ok(())
 }
 
@@ -594,7 +645,7 @@ mod tests {
                 "--ref",
                 "main",
                 "--field",
-                "validation=publish",
+                "validation=validate-candidate",
                 "--field",
                 "candidate_tag=vapor-candidate-abc123"
             ]
@@ -606,6 +657,44 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn publish_requires_candidate_digest_and_dispatches_the_exact_validation_run() {
+        let candidate_tag = format!("vapor-candidate-{}", "a".repeat(64));
+        let mut calls = Vec::new();
+        publish_validated_candidate(&candidate_tag, 12345, |args| {
+            calls.push(
+                args.iter()
+                    .map(|arg| arg.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>(),
+            );
+            Ok(Vec::new())
+        })
+        .unwrap();
+        assert_eq!(calls[0], ["auth", "status", "--hostname", "github.com"]);
+        assert_eq!(
+            calls[1],
+            [
+                "workflow",
+                "run",
+                "vapor-stable-release.yml",
+                "--repo",
+                REPOSITORY,
+                "--ref",
+                "main",
+                "--field",
+                "validation=publish-candidate",
+                "--field",
+                &format!("candidate_tag={candidate_tag}"),
+                "--field",
+                "validation_run_id=12345"
+            ]
+        );
+        assert!(
+            publish_validated_candidate("vapor-candidate-short", 1, |_| Ok(Vec::new())).is_err()
+        );
+        assert!(publish_validated_candidate(&candidate_tag, 0, |_| Ok(Vec::new())).is_err());
     }
 
     #[test]

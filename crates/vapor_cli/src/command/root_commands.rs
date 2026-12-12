@@ -90,6 +90,16 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
                 candidate::finish(source, &output, &stage, &identity, submit)?;
             }
         }
+        RootCommand::PublishCandidate {
+            candidate_tag,
+            validation_run_id,
+        } => {
+            candidate::publish_validated_candidate(
+                &candidate_tag,
+                validation_run_id,
+                candidate::run_gh,
+            )?;
+        }
         RootCommand::Build {
             project,
             release,
