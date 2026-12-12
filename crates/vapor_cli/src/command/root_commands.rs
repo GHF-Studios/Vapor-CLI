@@ -1,5 +1,7 @@
 //! Execution of application-root build, deployment, packaging, and publishing.
 
+mod candidate;
+
 use super::client_commands::{
     connect_client_service, print_service_operation_message, send_client_action,
 };
@@ -53,6 +55,41 @@ pub(super) fn execute_standalone_stage_from_source(
 pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(), String> {
     let metadata = ResolvedMetadata::resolve(state);
     match command {
+        RootCommand::Candidate {
+            version,
+            submit,
+            submit_existing,
+        } => {
+            let paths = state.active_paths()?;
+            let source = paths.source().root();
+            let output = candidate::output_root(&state.installation().user_data_root())?;
+            if let Some(directory) = submit_existing {
+                candidate::resume(source, &output, &directory)?;
+            } else {
+                let version = version.ok_or("candidate creation requires --version")?;
+                let identity = candidate::preflight(source, &version)?;
+                execute_root(
+                    RootCommand::Build {
+                        project: None,
+                        release: true,
+                        target: candidate::targets(),
+                        release_targets: false,
+                        host_only: false,
+                    },
+                    state,
+                )?;
+                // Recheck provenance after compilation before accepting its output.
+                candidate::ensure_identity(source, &identity)?;
+                let manifest = metadata.workspace_manifest()?;
+                let (stage, _) =
+                    vapor_client_provider::standalone_release::stage_standalone_release(
+                        source,
+                        manifest,
+                        &candidate::targets(),
+                    )?;
+                candidate::finish(source, &output, &stage, &identity, submit)?;
+            }
+        }
         RootCommand::Build {
             project,
             release,

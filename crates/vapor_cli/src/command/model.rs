@@ -1015,6 +1015,22 @@ pub enum RootCommand {
         #[arg(long)]
         host_only: bool,
     },
+    /// Build an unsigned paired release candidate, optionally handing it to GitHub.
+    Candidate {
+        /// Exact pre-alpha release version; required when building a new candidate.
+        #[arg(
+            long,
+            required_unless_present = "submit_existing",
+            conflicts_with = "submit_existing"
+        )]
+        version: Option<String>,
+        /// Upload this candidate and request protected hosted verification/publication.
+        #[arg(long, conflicts_with = "submit_existing")]
+        submit: bool,
+        /// Revalidate and submit a saved candidate without rebuilding.
+        #[arg(long, value_name = "DIRECTORY")]
+        submit_existing: Option<PathBuf>,
+    },
     /// Stage release outputs as a standalone Vapor app under Vapor User Data.
     StageStandalone {
         /// Rust target triple to include. May be repeated.
@@ -2159,5 +2175,71 @@ mod setup_profile_parse_tests {
                 && super_workspace == Some(PathBuf::from("Vapor"))
         ));
         assert!(ShellCommand::try_parse_from(["vapor", "setup", "restore"]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod candidate_parse_tests {
+    use super::{RootCommand, ShellCommand};
+    use clap::Parser;
+
+    #[test]
+    fn candidate_defaults_to_local_only() {
+        assert!(matches!(ShellCommand::try_parse_from([
+            "vapor", "root", "candidate", "--version", "0.5.0-pre-alpha-0.1.7"
+        ]).unwrap(), ShellCommand::Root { command: RootCommand::Candidate {
+            version: Some(version), submit: false, submit_existing: None,
+        }} if version == "0.5.0-pre-alpha-0.1.7"));
+    }
+
+    #[test]
+    fn candidate_submission_requires_an_explicit_option() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "candidate",
+                "--version",
+                "0.5.0-pre-alpha-0.1.7",
+                "--submit"
+            ])
+            .unwrap(),
+            ShellCommand::Root {
+                command: RootCommand::Candidate { submit: true, .. }
+            }
+        ));
+        assert!(matches!(ShellCommand::try_parse_from([
+            "vapor", "root", "candidate", "--submit-existing", "candidate-directory"
+        ]).unwrap(), ShellCommand::Root { command: RootCommand::Candidate {
+            version: None, submit: false, submit_existing: Some(directory)
+        }} if directory.to_str() == Some("candidate-directory")));
+    }
+
+    #[test]
+    fn candidate_rejects_missing_version_or_conflicting_resume_options() {
+        assert!(ShellCommand::try_parse_from(["vapor", "root", "candidate"]).is_err());
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "candidate",
+                "--submit-existing",
+                "saved",
+                "--version",
+                "0.5.0-pre-alpha-0.1.7"
+            ])
+            .is_err()
+        );
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "candidate",
+                "--submit-existing",
+                "saved",
+                "--submit"
+            ])
+            .is_err()
+        );
     }
 }

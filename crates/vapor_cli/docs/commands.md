@@ -781,6 +781,44 @@ upload. It is restricted to the Vapor standalone source root; use
 `content deploy` for authored Engine/Game products. Rust toolchain requirements
 apply because it promotes Cargo outputs.
 
+### `root candidate --version VERSION [--submit]`
+
+Build both Linux GNU and Windows GNU LLVM release targets through `root build
+--release`, then reuse standalone staging and archive packaging to produce an
+**unsigned** local candidate. Before building, the selected Client source and
+all recursive submodules must be clean, committed, initialized, and at their
+recorded gitlinks. Source identity is checked again after compilation and
+packaging. The canonical Vapor workspace toolchain pin is recorded as provenance.
+
+Pass the exact release version, for example
+`root candidate --version 0.5.0-pre-alpha-0.1.7`. It must follow the existing
+`0.5.0-pre-alpha-N.N.N` policy. The generic app version `0.5.0` does not identify
+the next release; this operation never queries a server to choose a version.
+
+The candidate directory is inside the selected Vapor root's `output/candidates/`
+area. It contains `candidate.json`, `vapor-linux.tar.gz`, and
+`vapor-windows.tar.gz`. The command prints its path, version, commit, and archive
+SHA-256 digests. The default operation works locally without GitHub credentials.
+
+`--submit` explicitly requests upload and protected hosted verification/publication.
+It requires authenticated GitHub CLI (`gh`) contents-write and actions-write
+access to `GHF-Studios/Vapor-Client`, and the source commit must already be pushed.
+It creates or resumes an exact candidate draft tagged `vapor-candidate-CANDIDATE_ID`,
+uploads only the three fixed assets, and dispatches `vapor-stable-release.yml`
+from `main` with `validation=publish` and the exact `candidate_tag`. An existing
+published release, unrelated draft identity, or unexpected assets is refused.
+Hosted verification, signing, both native lifecycle gates, and the protected
+publisher determine whether a release can become stable.
+
+### `root candidate --submit-existing DIRECTORY`
+
+Revalidate and submit an existing local candidate without compiling or staging.
+Use the same clean selected source revision and canonical toolchain pin that
+created it. The command regenerates its manifest using trusted helpers from the
+selected source and compares the complete manifest before uploading. The
+candidate must remain inside this Vapor root's output area. Authentication,
+upload, or dispatch failures preserve it and print this resumable command.
+
 ### `root stage-standalone [--target TARGET]... [--release-targets] [--host-only]`
 
 Copy already-built release outputs into a fresh standalone Vapor app root at
