@@ -10,8 +10,8 @@ child process; an installed executable can also discover the marker above its
 own path. An external Steam/depot launcher uses the one-line `.vapor-root`
 locator in the user's home when it cannot find the marker above itself. That
 file is only an external pointer to the explicitly selected root; it does not
-hold Vapor data or choose a default. `VAPOR_USER_DATA_ROOT` is a compatibility
-alias, not a second data root.
+hold Vapor data or choose a default. `VAPOR_ROOT` is the only explicit root
+environment variable.
 
 All Vapor-owned files use the same relative tree on Linux and Windows:
 
