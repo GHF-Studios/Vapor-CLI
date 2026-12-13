@@ -195,7 +195,7 @@ root publish --account NAME --release-targets --yes
 The Windows GNU/LLVM target can be built from Linux with Vapor-owned llvm-mingw,
 and the Linux GNU target can be built from Windows with the Vapor-owned Zig
 cross-link wrapper model. If a target is built on another machine, preserve the same
-`bin/<target>/` and `output/dev/<workspace>/<target>/debug/` relative paths
+`bin/<target>/` and `output/debug/<workspace>/<target>/` relative paths
 when copying artifacts back to the publishing app root.
 
 Workshop publication remains a separate workflow for community content. These

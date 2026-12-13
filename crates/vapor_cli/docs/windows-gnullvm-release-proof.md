@@ -125,10 +125,10 @@ Confirm these files exist:
 
 ```text
 %APP_ROOT%\bin\x86_64-pc-windows-gnullvm\vapor.exe
-%APP_ROOT%\output\dev\loo-cast\x86_64-pc-windows-gnullvm\debug\spacetime-engine.exe
-%APP_ROOT%\output\dev\loo-cast\x86_64-pc-windows-gnullvm\debug\loo_cast_game.dll
-%APP_ROOT%\output\dev\vapor-examples\x86_64-pc-windows-gnullvm\debug\terminal-engine.exe
-%APP_ROOT%\output\dev\vapor-examples\x86_64-pc-windows-gnullvm\debug\hello_world_on_steroids_game.dll
+%APP_ROOT%\output\debug\loo-cast\x86_64-pc-windows-gnullvm\spacetime-engine.exe
+%APP_ROOT%\output\debug\loo-cast\x86_64-pc-windows-gnullvm\loo_cast_game.dll
+%APP_ROOT%\output\debug\vapor-examples\x86_64-pc-windows-gnullvm\terminal-engine.exe
+%APP_ROOT%\output\debug\vapor-examples\x86_64-pc-windows-gnullvm\hello_world_on_steroids_game.dll
 ```
 
 The exact `.dll` names come from Cargo crate names. If a content artifact adds
@@ -142,12 +142,12 @@ preserving the same relative paths:
 
 ```text
 bin\x86_64-pc-windows-gnullvm\
-output\dev\loo-cast\x86_64-pc-windows-gnullvm\debug\
-output\dev\vapor-examples\x86_64-pc-windows-gnullvm\debug\
+output\debug\loo-cast\x86_64-pc-windows-gnullvm\
+output\debug\vapor-examples\x86_64-pc-windows-gnullvm\
 ```
 
 The root app package only needs `bin\x86_64-pc-windows-gnullvm\vapor.exe`.
-Content dry-runs and Workshop package dry-runs need the `output\dev\...`
+Content dry-runs and Workshop package dry-runs need the `output\debug\...`
 directories because `content package` stages runtime outputs from app-local
 Cargo output.
 

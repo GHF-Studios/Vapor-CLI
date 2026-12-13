@@ -151,8 +151,7 @@ passes.
 
 Application workspaces that contribute installed commands may add
 `binaries = ["name"]` under `[workspace]`. `root build` promotes those Cargo
-binary outputs from `output/dev/<workspace>/debug/` or
-`output/dev/<workspace>/<target>/debug/` into the app root's
+binary outputs from `output/debug/<workspace>/<target>/` into the app root's
 `bin/<target>/`. Content-only workspaces should omit it. Application
 workspaces may also declare `[workspace.runtime.libraries]` as a mapping from
 target triples to portable file names. These runtime support files are promoted

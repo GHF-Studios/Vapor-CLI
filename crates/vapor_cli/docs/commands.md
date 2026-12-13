@@ -300,16 +300,17 @@ Run the selected Cargo operation through app-local Rust/Cargo.
 root. `[workspace]` sources expose their root Cargo workspace. `[root]` sources
 expose direct submodules that declare `[workspace]` and contain `Cargo.toml`.
 
-Artifacts go to `output/dev/<project>` inside Vapor home instead of source
-trees. Development tooling is provisioned by the standalone Vapor Installer.
+Artifacts go to `output/debug/<project>/<target>` under the selected Vapor root
+instead of source trees. Development tooling is provisioned by the standalone
+Vapor Installer.
 Workspaces that declare `[workspace].binaries` in `Workspace.vapor.toml` can promote
 those outputs into `bin/<target>/` through `root build`.
 
 ### `clean`
 
 Ask the shared Vapor Client service to remove the active workspace's managed
-development build outputs. This clears its Vapor-home `output/dev/<project>`
-and user-data development target roots while preserving release outputs,
+development build outputs. This clears its Vapor-home `output/debug/<project>`
+and the selected workspace's Cargo target root while preserving release outputs,
 documentation, installed content, and source files.
 
 ### `validate [--project PROJECT]`
@@ -720,8 +721,9 @@ while preserving unrelated JetBrains state. It removes the obsolete generated
 
 ### `root build [--project PROJECT] [--release] [--target TARGET]... [--release-targets] [--host-only]`
 
-Build Cargo workspaces into app-root build outputs under
-`output/dev/<project>/`, or `output/release/<project>/` with `--release`.
+Build Cargo workspaces into generated outputs under
+`output/debug/<project>/<target>/`, or `output/release/<project>/<target>/`
+with `--release`.
 Without `--project`, the command builds only installable workspaces, meaning
 workspaces that declare at least one `[workspace].binaries` entry. When
 `[root.runtime].targets` is declared,

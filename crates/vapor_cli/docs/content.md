@@ -79,7 +79,7 @@ want build outputs without staging a package.
 `--target` to stage a custom subset into one package root. Use `--host-only`
 for quick local smoke passes that should read the normal app-local Cargo output
 directory. Manifest or explicit targets read from
-`output/dev/<workspace>/<target>/debug/` and stage files under the same target
+`output/debug/<workspace>/<target>/` and stage files under the same target
 name inside the deployed content root.
 For real Workshop create/publish, the custom target flags are disabled: Vapor
 requires the declared workspace runtime matrix to include both Linux and
