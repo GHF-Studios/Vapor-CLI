@@ -140,15 +140,14 @@ fn print_startup_script_header(script: &str) {
 fn print_startup_overview(state: &ShellState) {
     let installation = state.installation();
     let tool_status = app_local_tools::inspect(installation);
-    let installer_failure =
-        launch_session::installer_bootstrap_failure(installation.user_data_root());
+    let installer_failure = launch_session::installer_bootstrap_failure(installation.vapor_root());
 
     println!("Vapor Shell");
     println!();
     println!("Status");
     println!("  App root: {}", installation.root().display());
     let runtime_tools_ready = [
-        vapor_core::product_layout::state_root_for(&installation.user_data_root())
+        vapor_core::product_layout::state_root_for(&installation.vapor_root())
             .ok()
             .map(|state| state.join("installer/player.toml")),
         Some(

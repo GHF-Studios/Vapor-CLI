@@ -106,7 +106,7 @@ impl AppToolStatus {
 
 /// Inspect script-managed Vapor User Data tools.
 pub fn inspect(installation: &InstallationPaths) -> AppToolStatus {
-    inspect_root(installation.user_data_root())
+    inspect_root(installation.vapor_root())
 }
 
 /// Require selected tools without attempting installation.
@@ -154,9 +154,9 @@ pub fn require_status(
 }
 
 fn inspect_root(tools_root: &Path) -> AppToolStatus {
-    let user_data = vapor_core::VaporUserDataLayout::from_root(tools_root.to_path_buf());
-    let rustup = user_data.rustup_bin().join(executable("rustup"));
-    let toolchains = user_data.rust_toolchains();
+    let vapor_root = vapor_core::VaporRootLayout::from_root(tools_root.to_path_buf());
+    let rustup = vapor_root.rustup_bin().join(executable("rustup"));
+    let toolchains = vapor_root.rust_toolchains();
     let (rust_bin, rust_missing) = inspect_rust(&toolchains, Some(tools_root));
     let mut missing = rust_missing;
     if !is_executable(&rustup) {
@@ -302,11 +302,11 @@ fn is_healthy_executable(path: &Path, root: &Path) -> bool {
             .arg("--version")
             .env(
                 "CARGO_HOME",
-                vapor_core::VaporUserDataLayout::from_root(root.to_path_buf()).cargo_home(),
+                vapor_core::VaporRootLayout::from_root(root.to_path_buf()).cargo_home(),
             )
             .env(
                 "RUSTUP_HOME",
-                vapor_core::VaporUserDataLayout::from_root(root.to_path_buf()).rustup_home(),
+                vapor_core::VaporRootLayout::from_root(root.to_path_buf()).rustup_home(),
             )
             .output()
             .is_ok_and(|output| output.status.success())

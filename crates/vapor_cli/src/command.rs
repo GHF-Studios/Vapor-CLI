@@ -743,7 +743,7 @@ fn find_script(state: &ShellState, name: &str) -> Result<PathBuf, String> {
     candidates.push(
         state
             .installation()
-            .user_data_root()
+            .vapor_root()
             .join("resources/vapor/vapor-scripts")
             .join(filename),
     );

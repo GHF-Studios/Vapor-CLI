@@ -122,7 +122,7 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
         } => {
             let paths = state.active_paths()?;
             let source = paths.source().root();
-            let output = candidate::output_root(&state.installation().user_data_root())?;
+            let output = candidate::output_root(&state.installation().vapor_root())?;
             if let Some(directory) = submit_existing {
                 candidate::resume(source, &output, &directory)?;
             } else {

@@ -183,7 +183,7 @@ fn refresh_remote_branches(git: &GitProvider, root: &Path, remote: &str) -> Resu
 
 fn execute_status(state: &ShellState) -> Result<(), String> {
     let source_state =
-        vapor_core::source::source_state_at_user_data_root(&state.installation().user_data_root())
+        vapor_core::source::source_state_at_vapor_root(&state.installation().vapor_root())
             .map_err(|error| error.to_string())?;
     let superworkspace_root = source_state.superworkspace.ok_or_else(|| {
         format!(
@@ -341,7 +341,7 @@ fn format_branch_refs(inventory: &BranchRefInventory) -> String {
 
 fn execute_changes(requested_repositories: &[String], state: &ShellState) -> Result<(), String> {
     let source_state =
-        vapor_core::source::source_state_at_user_data_root(&state.installation().user_data_root())
+        vapor_core::source::source_state_at_vapor_root(&state.installation().vapor_root())
             .map_err(|error| error.to_string())?;
     let superworkspace_root = source_state.superworkspace.ok_or_else(|| {
         format!(
@@ -1747,7 +1747,7 @@ fn selected_repository(
     state: &ShellState,
 ) -> Result<(SuperworkspaceRepository, GitProvider), String> {
     let source_state =
-        vapor_core::source::source_state_at_user_data_root(&state.installation().user_data_root())
+        vapor_core::source::source_state_at_vapor_root(&state.installation().vapor_root())
             .map_err(|error| error.to_string())?;
     let superworkspace_root = source_state.superworkspace.ok_or_else(|| {
         format!(
@@ -3322,7 +3322,7 @@ fn print_task_branch_observation(observation: &TaskBranchObservation) {
 
 fn registered_superworkspace(state: &ShellState) -> Result<VaporSuperworkspace, String> {
     let source_state =
-        vapor_core::source::source_state_at_user_data_root(&state.installation().user_data_root())
+        vapor_core::source::source_state_at_vapor_root(&state.installation().vapor_root())
             .map_err(|error| error.to_string())?;
     let root = source_state.superworkspace.ok_or_else(|| {
         format!(

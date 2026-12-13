@@ -25,10 +25,8 @@ impl InstallerBootstrapFailure {
     }
 }
 
-pub(crate) fn installer_bootstrap_failure(
-    user_data_root: &Path,
-) -> Option<InstallerBootstrapFailure> {
-    let state_root = vapor_core::product_layout::state_root_for(user_data_root).ok()?;
+pub(crate) fn installer_bootstrap_failure(vapor_root: &Path) -> Option<InstallerBootstrapFailure> {
+    let state_root = vapor_core::product_layout::state_root_for(vapor_root).ok()?;
     let source = fs::read_to_string(state_root.join("installer/bootstrap-failure.txt")).ok()?;
     let mut lines = source.lines();
     let message = lines.next()?.trim();
