@@ -997,6 +997,24 @@ pub enum IdeCommand {
 /// Complete application/depot root operations.
 #[derive(Debug, Subcommand)]
 pub enum RootCommand {
+    /// Package an already-staged standalone Vapor app for an explicit target.
+    PackageStandalone {
+        /// Vapor Client source checkout containing the product manifest and home marker.
+        #[arg(long, value_name = "DIRECTORY")]
+        source_root: PathBuf,
+        /// Standalone app root produced by `root stage-standalone`.
+        #[arg(long, value_name = "DIRECTORY")]
+        stage_root: PathBuf,
+        /// Target platform to package; independent of the current host.
+        #[arg(long, value_enum)]
+        platform: StandalonePackagePlatform,
+        /// Exact pre-alpha release version to write into App.vapor.toml.
+        #[arg(long)]
+        version: String,
+        /// Destination archive path with the canonical platform filename.
+        #[arg(long, value_name = "FILE")]
+        output: PathBuf,
+    },
     /// Build root application projects into Vapor-home build outputs.
     Build {
         /// Build one declared Cargo workspace instead of all installable workspaces.
@@ -1106,6 +1124,17 @@ pub enum RootCommand {
         #[arg(long)]
         yes: bool,
     },
+}
+
+/// Supported standalone archive target, independent of the current host OS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum StandalonePackagePlatform {
+    /// Linux x86-64 GNU/Linux runtime.
+    #[value(name = "linux-x86_64")]
+    LinuxX86_64,
+    /// Windows x86-64 GNU ABI runtime.
+    #[value(name = "windows-x86_64")]
+    WindowsX86_64,
 }
 
 /// Local-only snapshot candidate operations. These never publish to Build Cache.
@@ -2191,6 +2220,59 @@ mod setup_profile_parse_tests {
 mod candidate_parse_tests {
     use super::{RootCommand, ShellCommand};
     use clap::Parser;
+    use std::path::PathBuf;
+
+    #[test]
+    fn standalone_package_accepts_explicit_cross_platform_inputs() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "package-standalone",
+                "--source-root",
+                "Client",
+                "--stage-root",
+                "stage",
+                "--platform",
+                "windows-x86_64",
+                "--version",
+                "0.5.0-pre-alpha-0.1.9",
+                "--output",
+                "vapor-windows.tar.gz"
+            ])
+            .unwrap(),
+            ShellCommand::Root {
+                command: RootCommand::PackageStandalone {
+                    source_root,
+                    stage_root,
+                    platform: super::StandalonePackagePlatform::WindowsX86_64,
+                    version,
+                    output,
+                }
+            } if source_root == PathBuf::from("Client")
+                && stage_root == PathBuf::from("stage")
+                && version == "0.5.0-pre-alpha-0.1.9"
+                && output == PathBuf::from("vapor-windows.tar.gz")
+        ));
+        assert!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "package-standalone",
+                "--source-root",
+                "Client",
+                "--stage-root",
+                "stage",
+                "--platform",
+                "macos",
+                "--version",
+                "0.5.0-pre-alpha-0.1.9",
+                "--output",
+                "vapor-linux.tar.gz"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn candidate_defaults_to_local_only() {
