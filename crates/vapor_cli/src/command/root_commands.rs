@@ -217,6 +217,7 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
         }
         RootCommand::Deploy {
             skip_docs,
+            release,
             target,
             release_targets,
             host_only,
@@ -237,6 +238,7 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
                     vapor_client_protocol::WorkspaceAction::DeployApplication {
                         target_triples: targets.clone(),
                         skip_documentation: skip_docs,
+                        release,
                     },
                 ),
             )?

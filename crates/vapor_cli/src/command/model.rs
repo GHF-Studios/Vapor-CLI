@@ -1084,6 +1084,9 @@ pub enum RootCommand {
         /// Skip rebuilding installed documentation.
         #[arg(long)]
         skip_docs: bool,
+        /// Promote release-profile outputs instead of debug-profile outputs.
+        #[arg(long)]
+        release: bool,
         /// Rust target triple for root application binaries. May be repeated.
         #[arg(long, value_name = "TARGET")]
         target: Vec<String>,
@@ -2362,5 +2365,30 @@ mod candidate_parse_tests {
             ])
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod root_deploy_profile_tests {
+    use super::{RootCommand, ShellCommand};
+    use clap::Parser;
+
+    #[test]
+    fn root_deploy_accepts_explicit_release_profile() {
+        let parsed = ShellCommand::try_parse_from([
+            "vapor",
+            "root",
+            "deploy",
+            "--release",
+            "--host-only",
+            "--skip-docs",
+        ])
+        .unwrap();
+        assert!(matches!(
+            parsed,
+            ShellCommand::Root {
+                command: RootCommand::Deploy { release: true, .. }
+            }
+        ));
     }
 }
