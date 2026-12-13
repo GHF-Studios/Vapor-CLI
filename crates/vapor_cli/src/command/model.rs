@@ -616,6 +616,15 @@ pub enum SourceCommand {
         #[arg(long)]
         write: bool,
     },
+    /// Copy the registered source home under the selected Vapor root, verify it, and update source paths.
+    RelocateHome {
+        /// Existing source-home directory, such as ~/Vapor/sources.
+        #[arg(value_name = "SOURCE_HOME")]
+        path: PathBuf,
+        /// Apply the verified copy and registry update; the original is retained.
+        #[arg(long)]
+        write: bool,
+    },
 }
 
 /// Vapor-native branch operations.

@@ -79,15 +79,29 @@ that assumed `<root>/state` were corrected. SteamCMD subprocesses use the
 managed SteamCMD directory as their working directory, and Vapor child
 processes route `TMPDIR`, `TEMP`, and `TMP` to `<root>/tmp`.
 
-The selected test root is `/mnt/storage_alpha/Vapor`, on the Btrfs volume
-mounted at `/mnt/storage_alpha`. The mount was confirmed read-write with about
-930 GiB free. The one current source-build target is
-`<root>/targets/path-reform` (about 4.1 GiB). `path-reform` is only a temporary
-`CARGO_TARGET_DIR` label for this migration; it is not a Vapor crate, Cargo
-profile, or canonical directory name. Cargo profiles such as `debug` and
-`release` are inside that directory. Keep using this existing target until the
-managed build path is settled; do not copy it or create another large target.
-No existing Linux install, source tree, or user data has been moved.
+The selected root is `/mnt/storage_alpha/Vapor`, on the Btrfs volume mounted at
+`/mnt/storage_alpha`. The canonical source home is now
+`<root>/sources/Vapor-Client`; its contents were copied and verified from the
+former source home, and the registry points to it with a root-relative path.
+The former `/home/leslieghf/Vapor/sources` duplicate was removed after a full
+comparison found no unique commits or local source changes.
+
+Platform SSH state now lives at `<root>/platform/ssh-access`. The prior key pair
+was copied byte-for-byte, checked against its public fingerprint, and detected
+by `setup inspect`. The old `~/Vapor/user-data` tree was removed after verifying
+its Studio state already matched `<root>/data/state/studio` and no active Vapor
+process used the old files.
+
+Cargo profiles are `debug` and `release`; they are subdirectories managed by
+Cargo beneath a target root. Vapor-managed target roots currently use
+`<root>/targets/<host>/<workspace-id>`, with Cargo adding runtime-target and
+profile directories as needed. The existing manual target at
+`<root>/targets/path-reform` is a separate `CARGO_TARGET_DIR` override, not a
+profile or the canonical Vapor target root. Current inventory is about 30 GiB
+for that manual target and 17 GiB across Vapor-managed Linux workspace roots.
+Keep these existing artifacts intact while reconciling their references; do
+not create or copy another large target. The HDD has about 871 GiB free at this
+checkpoint.
 
 The Steam depot launch scripts validate and read the external `.vapor-root`
 pointer, while the native Vapor Steam entrypoint resolves the active standalone

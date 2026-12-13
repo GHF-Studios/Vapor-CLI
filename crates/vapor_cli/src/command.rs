@@ -145,7 +145,9 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
         ShellCommand::Script { command } => execute_script_command(command, state)?,
         ShellCommand::Provider { command } => execute_provider(command, state)?,
         ShellCommand::Sdk { args } => {
-            let arguments = std::iter::once(std::ffi::OsString::from("vapor sdk")).chain(args);
+            let workspace = state.current_dir().ok().map(std::path::Path::to_path_buf);
+            let arguments = std::iter::once(std::ffi::OsString::from("vapor sdk"))
+                .chain(sdk_arguments(args, workspace.as_deref()));
             vapor_sdk_cli::run(arguments)?;
         }
         ShellCommand::Diagnostics { command } => execute_diagnostics(command, state)?,
@@ -153,6 +155,82 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
     }
 
     Ok(Control::Continue)
+}
+
+fn sdk_arguments(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+    workspace_root: Option<&std::path::Path>,
+) -> Vec<std::ffi::OsString> {
+    let mut args = args.into_iter().collect::<Vec<_>>();
+    let Some(workspace_root) = workspace_root else {
+        return args;
+    };
+    let mut index = 0;
+    let mut has_workspace = false;
+    while index < args.len() {
+        if let Some(value) = sdk_workspace_equals_value(&args[index]) {
+            has_workspace = true;
+            let path = std::path::PathBuf::from(value);
+            if !path.is_absolute() {
+                args[index] = sdk_workspace_equals_argument(workspace_root.join(path).as_os_str());
+            }
+            index += 1;
+        } else if args[index] == "--workspace" {
+            has_workspace = true;
+            if let Some(value) = args.get_mut(index + 1) {
+                let path = std::path::PathBuf::from(&*value);
+                if !path.is_absolute() {
+                    *value = workspace_root.join(path).into_os_string();
+                }
+            }
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    if !has_workspace {
+        args.splice(
+            0..0,
+            [
+                std::ffi::OsString::from("--workspace"),
+                workspace_root.as_os_str().to_owned(),
+            ],
+        );
+    }
+    args
+}
+
+fn sdk_workspace_equals_value(argument: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        argument
+            .as_bytes()
+            .strip_prefix(b"--workspace=")
+            .map(|value| std::ffi::OsString::from_vec(value.to_vec()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let value = argument.encode_wide().collect::<Vec<_>>();
+        let prefix = "--workspace=".encode_utf16().collect::<Vec<_>>();
+        value
+            .strip_prefix(prefix.as_slice())
+            .map(std::ffi::OsString::from_wide)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        argument
+            .to_str()?
+            .strip_prefix("--workspace=")
+            .map(std::ffi::OsString::from)
+    }
+}
+
+fn sdk_workspace_equals_argument(path: &std::ffi::OsStr) -> std::ffi::OsString {
+    let mut argument = std::ffi::OsString::from("--workspace=");
+    argument.push(path);
+    argument
 }
 
 fn execute_clean_workspace(state: &ShellState) -> Result<(), String> {
@@ -723,6 +801,64 @@ mod client_launch_tests {
     use super::{ClientCommand, ClientLaunchMode, RootCommand, ShellCommand, SnapshotCommand};
     use clap::Parser;
     use std::ffi::OsString;
+
+    #[test]
+    fn sdk_workspace_arguments_resolve_relative_paths_from_vapor_source_context() {
+        let source_root = std::path::Path::new("/workspace/Vapor-Client");
+        let args = super::sdk_arguments(
+            ["--workspace", "Vapor", "check"].map(OsString::from),
+            Some(source_root),
+        );
+
+        assert_eq!(
+            args,
+            [
+                OsString::from("--workspace"),
+                OsString::from("/workspace/Vapor-Client/Vapor"),
+                OsString::from("check"),
+            ]
+        );
+    }
+
+    #[test]
+    fn sdk_workspace_equals_syntax_resolves_relative_paths_from_vapor_source_context() {
+        let source_root = std::path::Path::new("/workspace/Vapor-Client");
+        let args = super::sdk_arguments(
+            ["--workspace=Vapor", "check"].map(OsString::from),
+            Some(source_root),
+        );
+
+        assert_eq!(
+            args,
+            [
+                OsString::from("--workspace=/workspace/Vapor-Client/Vapor"),
+                OsString::from("check"),
+            ]
+        );
+    }
+
+    #[test]
+    fn sdk_without_workspace_uses_vapor_source_context() {
+        let source_root = std::path::Path::new("/workspace/Vapor-Client");
+        let args = super::sdk_arguments([OsString::from("check")], Some(source_root));
+
+        assert_eq!(
+            args,
+            [
+                OsString::from("--workspace"),
+                OsString::from("/workspace/Vapor-Client"),
+                OsString::from("check"),
+            ]
+        );
+    }
+
+    #[test]
+    fn sdk_without_source_context_keeps_its_original_arguments() {
+        let args =
+            super::sdk_arguments([OsString::from("version"), OsString::from("--json")], None);
+
+        assert_eq!(args, [OsString::from("version"), OsString::from("--json")]);
+    }
 
     #[test]
     fn workshop_subscription_requires_a_decimal_published_file_id() {

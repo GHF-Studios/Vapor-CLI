@@ -1,7 +1,9 @@
 //! Execution of authored-source registration and workspace commands.
 
 use super::{ShellState, SourceCommand, SourceTemplate, print_warnings};
-use crate::{diagnostics, discovery::EnvironmentPaths, workspace::WorkspaceManifest};
+use crate::{
+    diagnostics, discovery::EnvironmentPaths, state::SourceRootKind, workspace::WorkspaceManifest,
+};
 use std::path::PathBuf;
 use vapor_client_protocol::{AuthoringAction, AuthoringResultKind, ClientAction};
 
@@ -38,7 +40,14 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
             .map_err(|error| error.to_string())?;
             let path_repair = vapor_core::repair_source_state_paths(&installation, write)
                 .map_err(|error| error.to_string())?;
-            let metadata_repair = if let Ok(paths) = state.active_paths() {
+            let superworkspace_repair =
+                vapor_core::repair_canonical_superworkspace(&installation, write)
+                    .map_err(|error| error.to_string())?;
+            let metadata_repair_applicable = state
+                .source()
+                .is_some_and(|source| source_metadata_repair_applies(source.kind()));
+            let metadata_repair = if metadata_repair_applicable {
+                let paths = state.active_paths()?;
                 let mut client = super::connect_client_service(state)?;
                 let (_, result) = super::send_client_action_with_authoring_result(
                     &mut client,
@@ -66,6 +75,31 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
             println!();
             println!("Status");
             println!("  Saved sources: {}", sources.len());
+            println!(
+                "  Canonical Superworkspace: {}",
+                if superworkspace_repair.needs_repair {
+                    if superworkspace_repair.written {
+                        "repointed to selected Vapor root"
+                    } else {
+                        "repoint available"
+                    }
+                } else {
+                    "aligned with selected Vapor root"
+                }
+            );
+            if superworkspace_repair.needs_repair {
+                println!(
+                    "    registration: {}",
+                    superworkspace_repair.current.as_deref().map_or_else(
+                        || "(not registered)".to_owned(),
+                        |path| path.display().to_string()
+                    )
+                );
+                println!(
+                    "    selected root: {}",
+                    superworkspace_repair.selected_root.display()
+                );
+            }
             if path_repair.changes.is_empty() {
                 println!("  Root-relative source paths: already portable");
             } else {
@@ -121,6 +155,8 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
                             println!("      manifest: {}", action.manifest);
                         }
                     }
+                } else if !metadata_repair_applicable {
+                    println!("  Metadata repairs: not applicable to an application root");
                 }
             } else {
                 println!("  Source project: none open");
@@ -128,6 +164,7 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
             println!();
             println!("Next");
             let repair_pending = (!path_repair.written && !path_repair.changes.is_empty())
+                || (superworkspace_repair.needs_repair && !superworkspace_repair.written)
                 || metadata_repair
                     .as_ref()
                     .is_some_and(|(write_changes, actions)| !*write_changes && !actions.is_empty());
@@ -139,6 +176,71 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
                 println!("  source open /path/to/source");
             } else {
                 println!("  source list");
+            }
+            Ok(())
+        }
+        SourceCommand::RelocateHome { path, write } => {
+            let installation = vapor_core::VaporInstallation::from_explicit_root(
+                state.installation().root().to_path_buf(),
+            )
+            .map_err(|error| error.to_string())?;
+            let report = vapor_core::source::migrate_source_home(&installation, &path, write)
+                .map_err(|error| error.to_string())?;
+            println!("Source Home Migration");
+            println!();
+            println!("  existing home: {}", report.source_home.display());
+            println!("  managed home:  {}", report.destination.display());
+            println!("  registered sources: {}", report.registered_sources);
+            if let Some(superworkspace) = &report.superworkspace_repoint {
+                println!(
+                    "  Superworkspace {}: {}",
+                    if write {
+                        "repointed to"
+                    } else {
+                        "would repoint to"
+                    },
+                    superworkspace.display()
+                );
+            }
+            if report.timestamps_reconciled > 0 {
+                println!(
+                    "  matching file timestamps {}: {}",
+                    if write { "restored" } else { "would restore" },
+                    report.timestamps_reconciled
+                );
+            }
+            if report.already_migrated {
+                if report.written {
+                    if report.superworkspace_repoint.is_some() && report.timestamps_reconciled > 0 {
+                        println!(
+                            "  result: already registered; root state and matching file timestamps updated"
+                        );
+                    } else if report.superworkspace_repoint.is_some() {
+                        println!(
+                            "  result: already registered; Superworkspace registration repointed"
+                        );
+                    } else {
+                        println!("  result: already registered; matching file timestamps restored");
+                    }
+                } else if report.timestamps_reconciled > 0
+                    || report.superworkspace_repoint.is_some()
+                {
+                    println!("  result: preview only; no files or registrations changed");
+                } else {
+                    println!(
+                        "  result: already registered under the selected root; no files changed"
+                    );
+                }
+                println!("  old home: retained; changes made there are not merged");
+            } else if report.written {
+                println!("  result: copied, verified, and repointed");
+                println!("  original: retained as a fallback");
+            } else {
+                println!("  result: preview only; no files or registrations changed");
+                println!(
+                    "  apply with: source relocate-home \"{}\" --write",
+                    path.display()
+                );
             }
             Ok(())
         }
@@ -258,6 +360,10 @@ fn print_registered_projects(manifest: &WorkspaceManifest) {
         println!("    - {} ({})", project.id(), project.kind());
         println!("      path: {}", project.path().display());
     }
+}
+
+fn source_metadata_repair_applies(kind: SourceRootKind) -> bool {
+    kind == SourceRootKind::Workspace
 }
 
 fn execute_source_open(source: &str, state: &mut ShellState) -> Result<(), String> {
@@ -480,7 +586,8 @@ fn source_name(identity: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_registered_source_match;
+    use super::{resolve_registered_source_match, source_metadata_repair_applies};
+    use crate::state::SourceRootKind;
     use std::path::PathBuf;
 
     #[test]
@@ -525,6 +632,12 @@ mod tests {
         assert!(error.contains("/home/user/Vapor/sources/Loo-Cast"));
         assert!(error.contains("/home/user/Vapor/sources/Vapor-Client"));
         assert!(error.contains("source open PATH"));
+    }
+
+    #[test]
+    fn source_metadata_repair_only_applies_to_workspaces() {
+        assert!(!source_metadata_repair_applies(SourceRootKind::Root));
+        assert!(source_metadata_repair_applies(SourceRootKind::Workspace));
     }
 }
 
