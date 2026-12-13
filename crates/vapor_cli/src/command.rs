@@ -68,6 +68,10 @@ pub(crate) fn execute_standalone_stage_from_source(
     root_commands::execute_standalone_stage_from_source(command, source_root)
 }
 
+pub(crate) fn execute_standalone_package(command: &RootCommand) -> Result<(), String> {
+    root_commands::execute_standalone_package(command)
+}
+
 fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control, String> {
     match command {
         ShellCommand::Launch {

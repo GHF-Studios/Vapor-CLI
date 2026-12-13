@@ -126,8 +126,8 @@ pub(super) fn preflight(source: &Path, version: &str) -> Result<Identity, String
         return Err("candidate source origin must identify GHF-Studios/Vapor-Client".into());
     }
     for helper in [
-        "release/package-vapor-standalone-archive.sh",
         "release/create-vapor-candidate-manifest.py",
+        "release/Vapor-Home.toml",
         "Standalone-App.vapor.toml",
     ] {
         if !source.join(helper).is_file() {
@@ -224,19 +224,29 @@ pub(super) fn finish(
     if packaged_pin != identity.toolchain {
         return Err("staged toolchain metadata does not match the preflight identity".into());
     }
-    for (platform, asset) in [("linux-x86_64", ASSETS[1]), ("windows-x86_64", ASSETS[2])] {
-        checked(
-            "standalone candidate packaging",
-            Command::new("bash")
-                .arg(source.join("release/package-vapor-standalone-archive.sh"))
-                .arg(stage)
-                .arg(platform)
-                .arg(&identity.version)
-                .arg(directory.join(asset))
-                .current_dir(source)
-                .output()
-                .map_err(|error| error.to_string())?,
-        )?;
+    for (platform, asset) in [
+        (
+            vapor_core::standalone_package::StandalonePlatform::LinuxX86_64,
+            ASSETS[1],
+        ),
+        (
+            vapor_core::standalone_package::StandalonePlatform::WindowsX86_64,
+            ASSETS[2],
+        ),
+    ] {
+        let archive = vapor_core::standalone_package::package_standalone_archive(
+            stage,
+            &source.join("Standalone-App.vapor.toml"),
+            &source.join("release/Vapor-Home.toml"),
+            platform,
+            &identity.version,
+            &directory.join(asset),
+        )
+        .map_err(|error| format!("standalone candidate packaging failed: {error}"))?;
+        println!(
+            "packaged {asset}: {} bytes ({})",
+            archive.size, archive.sha256
+        );
     }
     ensure_identity(source, identity)?;
     generate_manifest(
@@ -967,8 +977,8 @@ path = "."
         )
         .unwrap();
         for helper in [
-            "release/package-vapor-standalone-archive.sh",
             "release/create-vapor-candidate-manifest.py",
+            "release/Vapor-Home.toml",
             "Standalone-App.vapor.toml",
         ] {
             fs::write(root.path().join(helper), "test fixture input").unwrap();

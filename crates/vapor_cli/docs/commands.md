@@ -841,12 +841,23 @@ per-user product layout. The stage contains selected runtime binaries,
 required runtime libraries, Vapor launch scripts, tools, the Vapor-only app
 manifest, and the canonical Vapor workspace toolchain pin. It does not write
 to the active app root or invoke Cargo. Re-run it to replace the previous
-standalone stage. Pass this directory to
-`release/package-vapor-standalone-archive.sh` to create a release archive.
+standalone stage. Pass this directory to `root package-standalone` to create a
+release archive.
 
 When `[root.runtime].targets` is declared, omitting target flags stages that
 full runtime matrix by default. Use `--target` for a deliberate subset or
 `--host-only` for a local staging pass.
+
+### `root package-standalone --source-root SOURCE --stage-root STAGE --platform PLATFORM --version VERSION --output ARCHIVE`
+
+Create a deterministic standalone Vapor release archive from a staged app.
+The platform is explicit (`linux-x86_64` or `windows-x86_64`), so the same task
+can package either target from Linux or Windows. It validates the required
+runtime files, product manifest, and Vapor home marker, rejects unsafe or
+incomplete staged inputs, refuses to overwrite an existing output, and prints
+the archive size and SHA-256 digest. It does not build, sign, publish, activate,
+or deploy the package. Native install and ABI checks remain separate release
+gates.
 
 ### `root package [--target TARGET]... [--release-targets] [--host-only]`
 

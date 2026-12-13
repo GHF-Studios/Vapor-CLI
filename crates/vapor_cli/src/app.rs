@@ -48,6 +48,12 @@ pub fn run() -> Result<(), String> {
             .map_err(|error| format!("failed to resolve the invocation directory: {error}"))?;
         return command::execute_standalone_stage_from_source(command, &source_root);
     }
+    if let StartupMode::Direct(ShellCommand::Root {
+        command: command @ RootCommand::PackageStandalone { .. },
+    }) = &startup.mode
+    {
+        return command::execute_standalone_package(command);
+    }
     if matches!(startup.mode, StartupMode::Exit) {
         return Ok(());
     }

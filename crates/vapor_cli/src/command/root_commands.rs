@@ -6,7 +6,10 @@ use super::client_commands::{
     connect_client_service, print_service_operation_message, send_client_action,
 };
 use super::content_commands::open_workspace_in_service;
-use super::{RootCommand, ShellState, resolve_publish_runtime_targets, resolve_runtime_targets};
+use super::{
+    RootCommand, ShellState, StandalonePackagePlatform, resolve_publish_runtime_targets,
+    resolve_runtime_targets,
+};
 use crate::{
     app_local_tools::AppToolRequirement,
     distribution::StageOptions,
@@ -47,14 +50,71 @@ pub(super) fn execute_standalone_stage_from_source(
         staged_root.display()
     );
     println!(
-        "This did not deploy into an App Instance. Package the staged root with `release/package-vapor-standalone-archive.sh`."
+        "This did not deploy into an App Instance. Package the staged root with `vapor root package-standalone`."
     );
+    Ok(())
+}
+
+pub(super) fn execute_standalone_package(command: &RootCommand) -> Result<(), String> {
+    let RootCommand::PackageStandalone {
+        source_root,
+        stage_root,
+        platform,
+        version,
+        output,
+    } = command
+    else {
+        return Err("standalone archive packaging requires `root package-standalone`".into());
+    };
+    package_standalone(source_root, stage_root, *platform, version, output)
+}
+
+fn package_standalone(
+    source_root: &Path,
+    stage_root: &Path,
+    platform: StandalonePackagePlatform,
+    version: &str,
+    output: &Path,
+) -> Result<(), String> {
+    let platform = match platform {
+        StandalonePackagePlatform::LinuxX86_64 => {
+            vapor_core::standalone_package::StandalonePlatform::LinuxX86_64
+        }
+        StandalonePackagePlatform::WindowsX86_64 => {
+            vapor_core::standalone_package::StandalonePlatform::WindowsX86_64
+        }
+    };
+    let app_manifest = source_root.join("Standalone-App.vapor.toml");
+    let home_marker = source_root.join("release/Vapor-Home.toml");
+    let archive = vapor_core::standalone_package::package_standalone_archive(
+        stage_root,
+        &app_manifest,
+        &home_marker,
+        platform,
+        version,
+        output,
+    )
+    .map_err(|error| error.to_string())?;
+    println!(
+        "Prepared {} archive at {}.",
+        platform.archive_name(),
+        archive.path.display()
+    );
+    println!("size: {} bytes", archive.size);
+    println!("SHA-256: {}", archive.sha256);
     Ok(())
 }
 
 pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(), String> {
     let metadata = ResolvedMetadata::resolve(state);
     match command {
+        RootCommand::PackageStandalone {
+            source_root,
+            stage_root,
+            platform,
+            version,
+            output,
+        } => package_standalone(&source_root, &stage_root, platform, &version, &output)?,
         RootCommand::Candidate {
             version,
             submit,
@@ -152,7 +212,7 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
                 staged_root.display()
             );
             println!(
-                "This did not deploy into the active app root. Package the staged root with `release/package-vapor-standalone-archive.sh`."
+                "This did not deploy into the active app root. Package the staged root with `vapor root package-standalone`."
             );
         }
         RootCommand::Deploy {
