@@ -32,6 +32,12 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
         }
         SourceCommand::Repair { write } => {
             let sources = registered_sources(state)?;
+            let installation = vapor_core::VaporInstallation::from_explicit_root(
+                state.installation().root().to_path_buf(),
+            )
+            .map_err(|error| error.to_string())?;
+            let path_repair = vapor_core::repair_source_state_paths(&installation, write)
+                .map_err(|error| error.to_string())?;
             let metadata_repair = if let Ok(paths) = state.active_paths() {
                 let mut client = super::connect_client_service(state)?;
                 let (_, result) = super::send_client_action_with_authoring_result(
@@ -60,6 +66,27 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
             println!();
             println!("Status");
             println!("  Saved sources: {}", sources.len());
+            if path_repair.changes.is_empty() {
+                println!("  Root-relative source paths: already portable");
+            } else {
+                println!(
+                    "  Root-relative source paths: {} {}",
+                    path_repair.changes.len(),
+                    if path_repair.written {
+                        "repaired"
+                    } else {
+                        "available"
+                    }
+                );
+                for change in &path_repair.changes {
+                    println!(
+                        "    - {}: {} -> {}",
+                        change.field,
+                        change.previous.display(),
+                        change.repaired.display()
+                    );
+                }
+            }
             if let Some(source) = state.source() {
                 println!("  Source project: {}", source.id());
                 println!("    root: {}", source.root().display());
@@ -100,15 +127,14 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
             }
             println!();
             println!("Next");
-            if state.source().is_some() {
-                if metadata_repair
+            let repair_pending = (!path_repair.written && !path_repair.changes.is_empty())
+                || metadata_repair
                     .as_ref()
-                    .is_some_and(|(write_changes, actions)| !*write_changes && !actions.is_empty())
-                {
-                    println!("  source repair --write");
-                } else {
-                    println!("  source status");
-                }
+                    .is_some_and(|(write_changes, actions)| !*write_changes && !actions.is_empty());
+            if repair_pending {
+                println!("  source repair --write");
+            } else if state.source().is_some() {
+                println!("  source status");
             } else if sources.is_empty() {
                 println!("  source open /path/to/source");
             } else {
