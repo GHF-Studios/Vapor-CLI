@@ -731,11 +731,12 @@ Use `--project NAME` to build one declared workspace, including a non-installabl
 workspace; without it, `root build` retains the default of building every
 installable workspace. The project name must match a workspace declared in the
 Vapor workspace manifest.
-`--release` selects Cargo's optimized profile and is accepted only in Vapor's
-designated GitHub Actions distribution job. Local work uses the single `dev`
-profile. The distribution job sets `VAPOR_DISTRIBUTION_JOB=steam-release-v1`.
+`--release` selects Cargo's optimized profile and may be built locally or in a
+hosted workflow. Building creates local artifacts; it does not authorize
+publication. SteamPipe and Workshop uploads remain restricted to the designated
+GitHub Actions Steam publishing job.
 For `root publish --dry-run`, staging reuses already built outputs; it does not
-create release binaries locally.
+compile them.
 
 `root build` does not refresh installed app binaries, docs, Vapor scripts, or
 launch scripts. Use `root deploy` to promote already-built app outputs into the

@@ -123,11 +123,11 @@ other platform launch scripts. Staging always includes the common depot plus
 the platform depots implied by the selected targets, and fails when a selected
 `bin/<target>/` directory is missing after the build refresh.
 
-Only the designated CI distribution job may compile/promote Cargo's optimized
-release profile or upload Steam/Workshop content. `root package` stages existing
-release outputs; local `root build` and `root deploy` remain developer-profile
-operations. This keeps local work in `dev` and distributed artifacts out of
-the development output tree.
+Cargo's optimized `release` profile may be built locally or in a hosted job.
+`root package` stages existing release outputs, and local `root deploy` can
+promote locally built outputs. Neither operation grants publication authority.
+SteamPipe and Workshop uploads remain restricted to the designated hosted Steam
+publishing job, with credentials scoped to that job.
 
 Real `root publish` does not accept custom target subsets, `--host-only`, or
 `--skip-build`. It validates, builds, promotes, stages, and uploads the complete
