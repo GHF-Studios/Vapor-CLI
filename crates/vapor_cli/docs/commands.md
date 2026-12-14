@@ -5,14 +5,15 @@ Run `help` for the command list or `help <COMMAND>` for argument details.
 context and command authority after the app root has been prepared by
 Vapor Installer. Host-level direct facades are limited to explicit automation
 entrypoints: `source`, `metadata`, `installation`, `cleanup`, `binaries`,
-`libraries`, `launch`, `content`, `root`, `snapshot`, `script run`, `provider`,
-`branch`, and `diagnostics`.
+`libraries`, `launch`, `content`, `root`, `snapshot`, `script run`, `task run`,
+`provider`, `branch`, and `diagnostics`.
 
-Repeatable automation should live in
-`resources/vapor/vapor-scripts/NAME.vapor` and run through `vapor script run
-NAME`, which executes the same command grammar against a Vapor shell session
-state. Use `vapor --startup-script NAME` to enter the interactive shell, run a
-source or app-root script, and keep the shell open.
+Repository work should live in versioned `tasks/NAME.vapor` files and run via
+`vapor task run NAME --workspace PATH`. Each non-comment line is parsed as a
+normal Vapor command against the selected repository context; task files do
+not invoke a shell or arbitrary host commands. `--dry-run` prints the exact
+commands without executing them. Use `vapor --startup-script NAME` to enter
+the interactive shell, run an app-root startup script, and keep the shell open.
 Real Steam uploads and real IDE repair remain manual interactive-shell actions.
 
 ## Developer setup inventory and profile
@@ -1095,6 +1096,16 @@ perform real publishes, delete Workshop items, send diagnostics, or apply IDE
 repairs. Scripts may run status inspection and Workshop download/install
 operations, including account-backed SteamCMD acquisition when a private or
 unreleased item requires visible Steam authentication.
+
+## Repository tasks
+
+### `task run NAME [--workspace PATH] [--dry-run]`
+
+Read `tasks/NAME.vapor` from the open workspace or the explicitly selected
+`--workspace` root, open that workspace for the duration of the operation, and
+execute its Vapor commands in order. Tasks stop on their first error and cannot
+invoke another task or script. This is the versioned recipe interface for
+local developers and hosted Actions entrypoints alike.
 
 ## Session control
 

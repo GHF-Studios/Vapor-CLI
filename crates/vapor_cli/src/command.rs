@@ -147,6 +147,7 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
         ShellCommand::Snapshot { command } => snapshot_commands::execute_snapshot(command)?,
         ShellCommand::Content { command } => content_commands::execute_content(command, state)?,
         ShellCommand::Script { command } => execute_script_command(command, state)?,
+        ShellCommand::Task { command } => execute_task_command(command, state)?,
         ShellCommand::Provider { command } => execute_provider(command, state)?,
         ShellCommand::Sdk { args } => {
             let workspace = state.current_dir().ok().map(std::path::Path::to_path_buf);
@@ -596,6 +597,37 @@ fn execute_script_command(command: ScriptCommand, state: &mut ShellState) -> Res
     run_script(&name, dry_run, state)
 }
 
+fn execute_task_command(command: TaskCommand, state: &mut ShellState) -> Result<(), String> {
+    let TaskCommand::Run {
+        name,
+        workspace,
+        dry_run,
+    } = command;
+
+    if let Some(workspace) = workspace {
+        let workspace = if workspace.is_absolute() {
+            workspace
+        } else {
+            std::env::current_dir()
+                .map_err(|error| format!("failed to resolve the current directory: {error}"))?
+                .join(workspace)
+        };
+        let paths = EnvironmentPaths::from_installation_and_source_path(
+            state.installation().clone(),
+            &workspace,
+        )?;
+        print_warnings(state.open_paths(paths)?);
+    }
+
+    let workspace_root = state
+        .source()
+        .ok_or_else(|| "open a Vapor workspace or pass --workspace PATH".to_owned())?
+        .root()
+        .to_path_buf();
+    let path = find_task(&workspace_root, &name)?;
+    run_vapor_command_file(&name, &path, dry_run, state)
+}
+
 fn execute_provider(command: ProviderCommand, state: &ShellState) -> Result<(), String> {
     match command {
         ProviderCommand::Git { command } => execute_git_provider(command, state),
@@ -701,6 +733,30 @@ pub(crate) fn run_script(name: &str, dry_run: bool, state: &mut ShellState) -> R
         return Err("script name must be a simple filename stem".to_owned());
     }
     let path = find_script(state, name)?;
+    run_vapor_command_file(name, &path, dry_run, state)
+}
+
+fn find_task(workspace_root: &std::path::Path, name: &str) -> Result<PathBuf, String> {
+    if name.contains('/') || name.contains('\\') || name == "." || name == ".." {
+        return Err("task name must be a simple filename stem".to_owned());
+    }
+    let path = workspace_root.join("tasks").join(format!("{name}.vapor"));
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(format!(
+            "task not found: {name}\nsearched:\n  - {}",
+            path.display()
+        ))
+    }
+}
+
+fn run_vapor_command_file(
+    name: &str,
+    path: &std::path::Path,
+    dry_run: bool,
+    state: &mut ShellState,
+) -> Result<(), String> {
     let source = fs::read_to_string(&path)
         .map_err(|error| format!("failed to read '{}': {error}", path.display()))?;
     for (index, line) in source.lines().enumerate() {
@@ -719,9 +775,9 @@ pub(crate) fn run_script(name: &str, dry_run: bool, state: &mut ShellState) -> R
             std::iter::once("vapor").chain(args.iter().map(String::as_str)),
         )
         .map_err(|error| error.to_string())?;
-        if !script_command_allowed(&parsed) {
+        if !vapor_command_file_allowed(&parsed) {
             return Err(
-                "scripts may not invoke scripts, exit the host shell, perform real publishes, delete Workshop items, send diagnostics, or apply IDE repairs"
+                "Vapor command files may not invoke scripts or tasks, exit the host shell, perform real publishes, delete Workshop items, send diagnostics, or apply IDE repairs"
                     .to_owned(),
             );
         }
@@ -766,10 +822,11 @@ fn find_script(state: &ShellState, name: &str) -> Result<PathBuf, String> {
     Err(format!("script not found: {name}\nsearched:\n{searched}"))
 }
 
-fn script_command_allowed(command: &ShellCommand) -> bool {
+fn vapor_command_file_allowed(command: &ShellCommand) -> bool {
     !matches!(
         command,
         ShellCommand::Script { .. }
+            | ShellCommand::Task { .. }
             | ShellCommand::Exit
             | ShellCommand::Root {
                 command: RootCommand::Publish { dry_run: false, .. }
@@ -802,7 +859,9 @@ pub(crate) fn print_warnings(warnings: Vec<String>) {
 mod client_launch_tests {
     use super::client_commands::require_workshop_id;
     use super::model::client_launch_arguments;
-    use super::{ClientCommand, ClientLaunchMode, RootCommand, ShellCommand, SnapshotCommand};
+    use super::{
+        ClientCommand, ClientLaunchMode, RootCommand, ShellCommand, SnapshotCommand, TaskCommand,
+    };
     use clap::Parser;
     use std::ffi::OsString;
 
@@ -862,6 +921,44 @@ mod client_launch_tests {
             super::sdk_arguments([OsString::from("version"), OsString::from("--json")], None);
 
         assert_eq!(args, [OsString::from("version"), OsString::from("--json")]);
+    }
+
+    #[test]
+    fn task_run_accepts_an_explicit_workspace_root() {
+        let parsed = ShellCommand::try_parse_from([
+            "vapor",
+            "task",
+            "run",
+            "platform-ci",
+            "--workspace",
+            "/work/Platform",
+            "--dry-run",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            parsed,
+            ShellCommand::Task {
+                command: TaskCommand::Run {
+                    name,
+                    workspace: Some(workspace),
+                    dry_run: true,
+                }
+            } if name == "platform-ci" && workspace == std::path::PathBuf::from("/work/Platform")
+        ));
+    }
+
+    #[test]
+    fn task_lookup_uses_the_repository_tasks_directory_and_rejects_traversal() {
+        let root = tempfile::tempdir().unwrap();
+        let tasks = root.path().join("tasks");
+        std::fs::create_dir_all(&tasks).unwrap();
+        let expected = tasks.join("ci.vapor");
+        std::fs::write(&expected, "sdk test").unwrap();
+
+        assert_eq!(super::find_task(root.path(), "ci").unwrap(), expected);
+        assert!(super::find_task(root.path(), "../ci").is_err());
+        assert!(super::find_task(root.path(), "missing").is_err());
     }
 
     #[test]

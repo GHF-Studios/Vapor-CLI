@@ -172,6 +172,13 @@ pub enum ShellCommand {
         command: ScriptCommand,
     },
 
+    /// Run a task declared in a repository's `tasks` directory.
+    Task {
+        /// Repository task operation.
+        #[command(subcommand)]
+        command: TaskCommand,
+    },
+
     /// Inspect or link external developer providers.
     Provider {
         /// Provider operation.
@@ -224,6 +231,17 @@ impl ShellCommand {
     /// before it runs. Installation, provider maintenance, and SDK commands are
     /// deliberately usable without a running Vapor Client service.
     pub fn requires_saved_source_context(&self) -> bool {
+        if matches!(
+            self,
+            Self::Task {
+                command: TaskCommand::Run {
+                    workspace: Some(_),
+                    ..
+                }
+            }
+        ) {
+            return false;
+        }
         !matches!(
             self,
             Self::Installation
@@ -1402,6 +1420,22 @@ pub enum ScriptCommand {
     Run {
         /// Script filename stem under `resources/vapor/vapor-scripts`.
         name: String,
+        /// Print commands without executing them.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+/// Repository task operations.
+#[derive(Debug, Subcommand)]
+pub enum TaskCommand {
+    /// Run `tasks/<NAME>.vapor` from a registered workspace.
+    Run {
+        /// Task filename stem inside the repository's `tasks` directory.
+        name: String,
+        /// Repository root to use instead of the currently open source.
+        #[arg(long, value_name = "PATH")]
+        workspace: Option<PathBuf>,
         /// Print commands without executing them.
         #[arg(long)]
         dry_run: bool,

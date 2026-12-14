@@ -1,5 +1,13 @@
 # Vapor command scripts
 
+Repository work is described separately as a versioned Vapor task. Keep build,
+check, test, and package recipes in the repository's `tasks/NAME.vapor` files
+and run them with `vapor task run NAME --workspace PATH`. Task files contain
+only normal Vapor commands; they do not execute arbitrary shell commands.
+`--dry-run` prints each command, and execution stops at the first failure.
+
+The scripts below are app/startup scripts, not the repository task interface.
+
 Command scripts expose repeatable REPL sequences through the script direct CLI
 facade: `vapor script run NAME`. Startup scripts use the same files and grammar
 through `vapor --startup-script NAME`, then keep the interactive shell open.

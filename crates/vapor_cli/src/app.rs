@@ -5,7 +5,7 @@ use crate::{
     command::{
         self, CleanupCommand, ClientCommand, ContentCommand, Control, DiagnosticsCommand,
         LaunchCommand, PlatformCommand, ProviderCommand, RootCommand, ScriptCommand, ShellCommand,
-        SnapshotCommand, SourceCommand,
+        SnapshotCommand, SourceCommand, TaskCommand,
     },
     diagnostics::{self, CaptureOptions},
     discovery::EnvironmentPaths,
@@ -259,7 +259,7 @@ fn parse_startup() -> Result<Startup, String> {
                     .print()
                     .map_err(|print_error| print_error.to_string())?;
                 eprintln!(
-                    "note: this is shell command help; run `vapor` to enter the shell or use `vapor script run NAME`"
+                    "note: this is shell command help; run `vapor` to enter the shell or use `vapor task run NAME --workspace PATH`"
                 );
                 Ok(Startup {
                     mode: StartupMode::Exit,
@@ -272,7 +272,7 @@ fn parse_startup() -> Result<Startup, String> {
 }
 
 fn shell_only_error() -> String {
-    "this command must run inside the interactive Vapor shell\nhelp: run `vapor` to enter the shell, or put repeatable commands in the selected Vapor root's `resources/vapor/vapor-scripts/NAME.vapor` and run `vapor script run NAME`"
+    "this command must run inside the interactive Vapor shell\nhelp: run `vapor` to enter the shell, or run a repository task with `vapor task run NAME --workspace PATH`"
         .to_owned()
 }
 
@@ -281,7 +281,7 @@ fn shell_only_error() -> String {
     name = "vapor",
     bin_name = "vapor",
     about = "Open Vapor Shell or run a Vapor workflow command",
-    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools under the selected root.\nUse source commands to choose the project you want Vapor to work with."
+    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nRun a versioned repository recipe with `vapor task run NAME --workspace PATH`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools under the selected root.\nUse source commands to choose the project you want Vapor to work with."
 )]
 struct HostCommand {
     /// Capture this run for explicit private-test diagnostics handling.
@@ -362,6 +362,11 @@ enum HostSubcommand {
         #[command(subcommand)]
         command: ScriptCommand,
     },
+    /// Run a repository task through Vapor.
+    Task {
+        #[command(subcommand)]
+        command: TaskCommand,
+    },
     /// Inspect or link external developer providers.
     Provider {
         #[command(subcommand)]
@@ -435,6 +440,7 @@ impl HostSubcommand {
             HostSubcommand::Root { command } => ShellCommand::Root { command },
             HostSubcommand::Snapshot { command } => ShellCommand::Snapshot { command },
             HostSubcommand::Script { command } => ShellCommand::Script { command },
+            HostSubcommand::Task { command } => ShellCommand::Task { command },
             HostSubcommand::Provider { command } => ShellCommand::Provider { command },
             HostSubcommand::Sdk { args } => ShellCommand::Sdk { args },
             HostSubcommand::Diagnostics { command } => ShellCommand::Diagnostics { command },

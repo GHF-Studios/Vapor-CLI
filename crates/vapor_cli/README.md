@@ -27,6 +27,12 @@ Vapor User Data
     └── cross-toolchains
 ```
 
+## Repository tasks
+
+Repository-owned build, validation, and packaging recipes live in `tasks/` at
+the source root. Run one through the same Vapor command engine from the CLI or
+a hosted entrypoint with `vapor task run NAME --workspace PATH`.
+
 The roots must not overlap. Vapor discovers the installation from the running
 executable. Source roots are opened explicitly by path or app-local registered
 name, and the last active source is remembered in Vapor User Data. Interactive
