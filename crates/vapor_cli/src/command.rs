@@ -599,12 +599,64 @@ fn execute_script_command(command: ScriptCommand, state: &mut ShellState) -> Res
 }
 
 fn execute_task_command(command: TaskCommand, state: &mut ShellState) -> Result<(), String> {
-    let TaskCommand::Run {
-        name,
-        workspace,
-        dry_run,
-    } = command;
+    match command {
+        TaskCommand::List { workspace } => {
+            let workspace_root = resolve_task_workspace_root(workspace, state)?;
+            let tasks = vapor_client_application::list_workspace_tasks(&workspace_root)?;
+            println!("Repository tasks in {}", workspace_root.display());
+            if tasks.is_empty() {
+                println!("  No tasks found.");
+            }
+            for task in tasks {
+                match task.summary {
+                    Ok(summary) => println!("  {} — {}", task.name, summary.replace('\n', " · ")),
+                    Err(error) => println!("  {} — invalid: {error}", task.name),
+                }
+            }
+            Ok(())
+        }
+        TaskCommand::Run {
+            name,
+            workspace,
+            dry_run,
+        } => {
+            let workspace_root = resolve_task_workspace_root(workspace, state)?;
+            let tasks = vapor_client_application::list_workspace_tasks(&workspace_root)?;
+            let task = tasks
+                .into_iter()
+                .find(|task| task.name == name)
+                .ok_or_else(|| {
+                    format!(
+                        "task not found: {name}\nsearched:\n  - {}",
+                        workspace_root
+                            .join("tasks")
+                            .join(format!("{name}.vapor"))
+                            .display()
+                    )
+                })?;
+            task.summary?;
+            let mut client = connect_client_service(state)?;
+            content_commands::open_workspace_in_service(&mut client, state)?;
+            let event = send_client_action(
+                &mut client,
+                ClientAction::Workspace(WorkspaceAction::RunTask {
+                    name,
+                    preview: dry_run,
+                }),
+            )?;
+            crate::console::print_operation_event(
+                &event
+                    .ok_or_else(|| "Vapor service accepted the task without a result".to_owned())?,
+            );
+            Ok(())
+        }
+    }
+}
 
+fn resolve_task_workspace_root(
+    workspace: Option<PathBuf>,
+    state: &mut ShellState,
+) -> Result<PathBuf, String> {
     if let Some(workspace) = workspace {
         let workspace = if workspace.is_absolute() {
             workspace
@@ -619,26 +671,10 @@ fn execute_task_command(command: TaskCommand, state: &mut ShellState) -> Result<
         )?;
         print_warnings(state.open_paths(paths)?);
     }
-
-    let workspace_root = state
+    state
         .source()
-        .ok_or_else(|| "open a Vapor workspace or pass --workspace PATH".to_owned())?
-        .root()
-        .to_path_buf();
-    let _ = find_task(&workspace_root, &name)?;
-    let mut client = connect_client_service(state)?;
-    content_commands::open_workspace_in_service(&mut client, state)?;
-    let event = send_client_action(
-        &mut client,
-        ClientAction::Workspace(WorkspaceAction::RunTask {
-            name,
-            preview: dry_run,
-        }),
-    )?;
-    crate::console::print_operation_event(
-        &event.ok_or_else(|| "Vapor service accepted the task without a result".to_owned())?,
-    );
-    Ok(())
+        .map(|source| source.root().to_path_buf())
+        .ok_or_else(|| "open a Vapor workspace or pass --workspace PATH".to_owned())
 }
 
 fn execute_provider(command: ProviderCommand, state: &ShellState) -> Result<(), String> {
@@ -747,21 +783,6 @@ pub(crate) fn run_script(name: &str, dry_run: bool, state: &mut ShellState) -> R
     }
     let path = find_script(state, name)?;
     run_vapor_command_file(name, &path, dry_run, state)
-}
-
-fn find_task(workspace_root: &std::path::Path, name: &str) -> Result<PathBuf, String> {
-    if name.contains('/') || name.contains('\\') || name == "." || name == ".." {
-        return Err("task name must be a simple filename stem".to_owned());
-    }
-    let path = workspace_root.join("tasks").join(format!("{name}.vapor"));
-    if path.is_file() {
-        Ok(path)
-    } else {
-        Err(format!(
-            "task not found: {name}\nsearched:\n  - {}",
-            path.display()
-        ))
-    }
 }
 
 fn run_vapor_command_file(
@@ -959,6 +980,28 @@ mod client_launch_tests {
     }
 
     #[test]
+    fn task_list_accepts_an_explicit_workspace_root() {
+        let parsed = ShellCommand::try_parse_from([
+            "vapor",
+            "task",
+            "list",
+            "--workspace",
+            "/work/Platform",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            &parsed,
+            ShellCommand::Task {
+                command: TaskCommand::List {
+                    workspace: Some(workspace),
+                }
+            } if workspace == std::path::Path::new("/work/Platform")
+        ));
+        assert!(!parsed.requires_saved_source_context());
+    }
+
+    #[test]
     fn task_run_accepts_an_explicit_workspace_root() {
         let parsed = ShellCommand::try_parse_from([
             "vapor",
@@ -1005,19 +1048,6 @@ mod client_launch_tests {
         let error = super::parse_vapor_command_file("release", &path).unwrap_err();
 
         assert!(error.contains("may not invoke"), "{error}");
-    }
-
-    #[test]
-    fn task_lookup_uses_the_repository_tasks_directory_and_rejects_traversal() {
-        let root = tempfile::tempdir().unwrap();
-        let tasks = root.path().join("tasks");
-        std::fs::create_dir_all(&tasks).unwrap();
-        let expected = tasks.join("ci.vapor");
-        std::fs::write(&expected, "sdk test").unwrap();
-
-        assert_eq!(super::find_task(root.path(), "ci").unwrap(), expected);
-        assert!(super::find_task(root.path(), "../ci").is_err());
-        assert!(super::find_task(root.path(), "missing").is_err());
     }
 
     #[test]

@@ -237,7 +237,7 @@ impl ShellCommand {
                 command: TaskCommand::Run {
                     workspace: Some(_),
                     ..
-                }
+                } | TaskCommand::List { workspace: Some(_) },
             }
         ) {
             return false;
@@ -1429,6 +1429,12 @@ pub enum ScriptCommand {
 /// Repository task operations.
 #[derive(Debug, Subcommand)]
 pub enum TaskCommand {
+    /// List and validate `tasks/*.vapor` from a registered workspace.
+    List {
+        /// Repository root to use instead of the currently open source.
+        #[arg(long, value_name = "PATH")]
+        workspace: Option<PathBuf>,
+    },
     /// Run `tasks/<NAME>.vapor` from a registered workspace.
     Run {
         /// Task filename stem inside the repository's `tasks` directory.
