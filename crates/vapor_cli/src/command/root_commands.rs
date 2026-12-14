@@ -1,6 +1,7 @@
 //! Execution of application-root build, deployment, packaging, and publishing.
 
 mod candidate;
+mod release_package;
 
 use super::client_commands::{
     connect_client_service, print_service_operation_message, send_client_action,
@@ -69,6 +70,30 @@ pub(super) fn execute_standalone_package(command: &RootCommand) -> Result<(), St
     package_standalone(source_root, stage_root, *platform, version, output)
 }
 
+pub(super) fn execute_release_candidate_package(command: &RootCommand) -> Result<(), String> {
+    let RootCommand::PackageReleaseCandidate {
+        source_root,
+        linux_stage_root,
+        windows_stage_root,
+        platform_source_root,
+        openssh_root,
+        bootstrap_versions,
+        output_dir,
+    } = command
+    else {
+        return Err("paired release packaging requires `root package-release-candidate`".into());
+    };
+    release_package::package_release_candidate(
+        source_root,
+        linux_stage_root,
+        windows_stage_root,
+        platform_source_root,
+        openssh_root,
+        bootstrap_versions,
+        output_dir,
+    )
+}
+
 fn package_standalone(
     source_root: &Path,
     stage_root: &Path,
@@ -115,6 +140,9 @@ pub(super) fn execute_root(command: RootCommand, state: &ShellState) -> Result<(
             version,
             output,
         } => package_standalone(&source_root, &stage_root, platform, &version, &output)?,
+        candidate @ RootCommand::PackageReleaseCandidate { .. } => {
+            execute_release_candidate_package(&candidate)?;
+        }
         RootCommand::Candidate {
             version,
             submit,

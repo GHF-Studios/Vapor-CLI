@@ -23,6 +23,4 @@ vapor_client.workspace = true
 vapor_client_protocol.workspace = true
 vapor_client_application = { path = "../../../Vapor/crates/vapor_client_application" }
 vapor_console_core = { path = "../../../Vapor/crates/vapor_console_core" }
-
-[dev-dependencies]
 tempfile = "3.27.0"

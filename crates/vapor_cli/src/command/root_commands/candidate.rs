@@ -17,6 +17,7 @@ const ASSETS: [&str; 3] = [
     "vapor-windows.tar.gz",
 ];
 const CANDIDATE_TAG_PREFIX: &str = "vapor-candidate-";
+pub(super) const VERSION_PREFIX: &str = "0.5.0-pre-alpha-";
 
 pub(super) fn targets() -> Vec<String> {
     ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnullvm"]
@@ -41,22 +42,22 @@ struct Toolchain<'a> {
     date: &'a str,
 }
 
-fn validate_version(version: &str) -> Result<(), String> {
-    let valid = version
-        .strip_prefix("0.5.0-pre-alpha-")
-        .is_some_and(|tail| {
-            let fields = tail.split('.').collect::<Vec<_>>();
-            fields.len() == 3
-                && fields.iter().all(|field| {
-                    !field.is_empty()
-                        && field.bytes().all(|c| c.is_ascii_digit())
-                        && (field.len() == 1 || !field.starts_with('0'))
-                })
-        });
+pub(super) fn validate_version(version: &str) -> Result<(), String> {
+    let valid = version.strip_prefix(VERSION_PREFIX).is_some_and(|tail| {
+        let fields = tail.split('.').collect::<Vec<_>>();
+        fields.len() == 3
+            && fields.iter().all(|field| {
+                !field.is_empty()
+                    && field.bytes().all(|c| c.is_ascii_digit())
+                    && (field.len() == 1 || !field.starts_with('0'))
+            })
+    });
     if valid {
         Ok(())
     } else {
-        Err("--version must follow the pinned 0.5.0-pre-alpha-N.N.N release policy".into())
+        Err(format!(
+            "--version must follow the pinned {VERSION_PREFIX}N.N.N release policy"
+        ))
     }
 }
 

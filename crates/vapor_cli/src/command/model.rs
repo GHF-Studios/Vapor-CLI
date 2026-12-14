@@ -1024,6 +1024,30 @@ pub enum RootCommand {
         #[arg(long, value_name = "FILE")]
         output: PathBuf,
     },
+    /// Package staged Linux and Windows apps into one unsigned release candidate.
+    PackageReleaseCandidate {
+        /// Client source context containing release manifests and verification helpers.
+        #[arg(long, value_name = "DIRECTORY")]
+        source_root: PathBuf,
+        /// Independently staged Linux app root.
+        #[arg(long, value_name = "DIRECTORY")]
+        linux_stage_root: PathBuf,
+        /// Independently staged Windows app root.
+        #[arg(long, value_name = "DIRECTORY")]
+        windows_stage_root: PathBuf,
+        /// Platform Server source context containing the release-bundle preparation helper.
+        #[arg(long, value_name = "DIRECTORY")]
+        platform_source_root: PathBuf,
+        /// Directory receiving the paired unsigned candidate assets. Must not already exist.
+        #[arg(long, value_name = "DIRECTORY")]
+        output_dir: PathBuf,
+        /// Signed stable bootstrap version for each target; provide once per platform.
+        #[arg(long = "bootstrap-version", required = true, num_args = 1..)]
+        bootstrap_versions: Vec<String>,
+        /// Pre-packaged managed OpenSSH assets, with linux/ and windows/ subdirectories.
+        #[arg(long, value_name = "DIRECTORY")]
+        openssh_root: PathBuf,
+    },
     /// Build root application projects into Vapor-home build outputs.
     Build {
         /// Build one declared Cargo workspace instead of all installable workspaces.
@@ -2284,6 +2308,54 @@ mod candidate_parse_tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn release_candidate_packaging_accepts_both_independent_stages() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "root",
+                "package-release-candidate",
+                "--source-root",
+                "repo",
+                "--linux-stage-root",
+                "linux-stage",
+                "--windows-stage-root",
+                "windows-stage",
+                "--platform-source-root",
+                "platform",
+                "--openssh-root",
+                "openssh",
+                "--output-dir",
+                "candidate",
+                "--bootstrap-version",
+                "0.5.0-pre-alpha-0.1.9",
+                "--bootstrap-version",
+                "0.5.0-pre-alpha-0.1.10"
+            ])
+            .unwrap(),
+            ShellCommand::Root {
+                command: RootCommand::PackageReleaseCandidate {
+                    source_root,
+                    linux_stage_root,
+                    windows_stage_root,
+                    platform_source_root,
+                    openssh_root,
+                    output_dir,
+                    bootstrap_versions,
+                }
+            } if source_root == PathBuf::from("repo")
+                && linux_stage_root == PathBuf::from("linux-stage")
+                && windows_stage_root == PathBuf::from("windows-stage")
+                && platform_source_root == PathBuf::from("platform")
+                && openssh_root == PathBuf::from("openssh")
+                && output_dir == PathBuf::from("candidate")
+                && bootstrap_versions == vec![
+                    "0.5.0-pre-alpha-0.1.9".to_owned(),
+                    "0.5.0-pre-alpha-0.1.10".to_owned()
+                ]
+        ));
     }
 
     #[test]

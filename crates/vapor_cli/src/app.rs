@@ -54,6 +54,12 @@ pub fn run() -> Result<(), String> {
     {
         return command::execute_standalone_package(command);
     }
+    if let StartupMode::Direct(ShellCommand::Root {
+        command: command @ RootCommand::PackageReleaseCandidate { .. },
+    }) = &startup.mode
+    {
+        return command::execute_release_candidate_package(command);
+    }
     if matches!(startup.mode, StartupMode::Exit) {
         return Ok(());
     }

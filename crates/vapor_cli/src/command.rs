@@ -72,6 +72,10 @@ pub(crate) fn execute_standalone_package(command: &RootCommand) -> Result<(), St
     root_commands::execute_standalone_package(command)
 }
 
+pub(crate) fn execute_release_candidate_package(command: &RootCommand) -> Result<(), String> {
+    root_commands::execute_release_candidate_package(command)
+}
+
 fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control, String> {
     match command {
         ShellCommand::Launch {

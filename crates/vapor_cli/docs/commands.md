@@ -862,6 +862,16 @@ the archive size and SHA-256 digest. It does not build, sign, publish, activate,
 or deploy the package. Native install and ABI checks remain separate release
 gates.
 
+### `root package-release-candidate --source-root SOURCE --linux-stage-root LINUX --windows-stage-root WINDOWS --platform-source-root PLATFORM --openssh-root OPENSSH --output-dir OUTPUT --bootstrap-version VERSION --bootstrap-version VERSION`
+
+Package the already-built Linux and Windows stages into one unsigned candidate.
+The two stage roots must be independent and contain only their matching runtime
+target. Vapor chooses the next pre-alpha version from the two signed bootstrap
+versions, assembles both standalone archives, and adds the prepared OpenSSH
+payloads and trusted release helpers to a fresh output directory. It does not
+build, sign, publish, install, or deploy. ABI checks, native smoke tests,
+hosted signing, and publication remain separate operations.
+
 ### `root package [--target TARGET]... [--release-targets] [--host-only]`
 
 Build and refresh the local Steam app root using Cargo's optimized release
