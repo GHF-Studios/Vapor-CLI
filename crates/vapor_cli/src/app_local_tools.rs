@@ -262,7 +262,7 @@ fn format_missing_selected(status: &AppToolStatus, requirements: &[AppToolRequir
 }
 
 fn steam_executable(root: &Path) -> PathBuf {
-    let directory = root.join("tools/steamcmd");
+    let directory = vapor_core::VaporRootLayout::from_root(root.to_path_buf()).steamcmd();
     steam_candidates(&directory)
         .into_iter()
         .find(|path| is_executable(path))

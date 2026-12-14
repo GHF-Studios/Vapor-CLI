@@ -175,7 +175,7 @@ pub(super) fn ensure_identity(source: &Path, identity: &Identity) -> Result<(), 
 
 pub(super) fn output_root(selected_root: &Path) -> Result<PathBuf, String> {
     let selected_root = fs::canonicalize(selected_root).map_err(|error| error.to_string())?;
-    let output = selected_root.join("output");
+    let output = vapor_core::VaporRootLayout::from_root(selected_root.to_path_buf()).output();
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
     let output = fs::canonicalize(output).map_err(|error| error.to_string())?;
     if !output.starts_with(&selected_root) || output == selected_root {

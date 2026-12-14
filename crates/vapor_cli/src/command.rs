@@ -857,10 +857,8 @@ fn find_script(state: &ShellState, name: &str) -> Result<PathBuf, String> {
         );
     }
     candidates.push(
-        state
-            .installation()
-            .vapor_root()
-            .join("resources/vapor/vapor-scripts")
+        vapor_core::VaporRootLayout::from_root(state.installation().vapor_root().to_path_buf())
+            .vapor_scripts()
             .join(filename),
     );
 
