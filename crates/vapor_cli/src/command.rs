@@ -37,6 +37,7 @@ mod source_commands;
 pub use model::*;
 
 use clap::Parser;
+use std::io::Write as _;
 
 use std::{collections::BTreeSet, fs, path::PathBuf};
 use vapor_client_protocol::{
@@ -760,6 +761,9 @@ fn run_vapor_command_file(
     let commands = parse_vapor_command_file(name, path)?;
     for (index, line, parsed) in commands {
         println!("{}:{}: {line}", path.display(), index + 1);
+        std::io::stdout()
+            .flush()
+            .map_err(|error| format!("failed to flush task progress output: {error}"))?;
         diagnostics::event(format!("script {name}:{}: {line}", index + 1));
         if dry_run {
             continue;
