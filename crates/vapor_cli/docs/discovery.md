@@ -92,16 +92,18 @@ by `setup inspect`. The old `~/Vapor/user-data` tree was removed after verifying
 its Studio state already matched `<root>/data/state/studio` and no active Vapor
 process used the old files.
 
-Cargo profiles are `debug` and `release`; they are subdirectories managed by
-Cargo beneath a target root. Vapor-managed target roots currently use
-`<root>/targets/<host>/<workspace-id>`, with Cargo adding runtime-target and
-profile directories as needed. The existing manual target at
-`<root>/targets/path-reform` is a separate `CARGO_TARGET_DIR` override, not a
-profile or the canonical Vapor target root. Current inventory is about 30 GiB
-for that manual target and 17 GiB across Vapor-managed Linux workspace roots.
-Keep these existing artifacts intact while reconciling their references; do
-not create or copy another large target. The HDD has about 871 GiB free at this
-checkpoint.
+Build selection has two user-facing axes: Cargo profile (`debug` or `release`)
+and runtime target (Linux or Windows). Cargo target roots are storage locations
+beneath `<root>/targets/<host>/<workspace-id>`; Cargo adds profile and
+runtime-target directories below them. Directory names are not extra build
+profiles or targets.
+
+`<root>/targets/path-reform` is a legacy manual `CARGO_TARGET_DIR` cache, not a
+supported profile, runtime target, or canonical managed target root. Current
+tasks must not select it or create a new build dimension for it. Keep its files
+intact until cache ownership/migration is decided; do not copy it or seed
+another target from it. Its size and contents are historical inventory, not a
+reason to use it for new builds.
 
 The Steam depot launch scripts validate and read the external `.vapor-root`
 pointer, while the native Vapor Steam entrypoint resolves the active standalone
