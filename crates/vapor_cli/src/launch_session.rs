@@ -2,7 +2,7 @@
 //!
 //! The Steam-facing launch path crosses native entrypoints, shell/batch
 //! scripts, Vapor Installer, and Vapor Shell. Cross-process status that must be
-//! visible after bootstrap belongs in Vapor User Data, not ambient environment
+//! visible after bootstrap belongs in the selected Vapor root, not ambient environment
 //! variables.
 
 use std::{
@@ -73,15 +73,13 @@ mod tests {
     }
 
     #[test]
-    fn bootstrap_failure_keeps_the_shared_legacy_state_fallback() {
-        let root = temp_root("legacy");
+    fn bootstrap_failure_ignores_unmanaged_top_level_state() {
+        let root = temp_root("unmanaged");
         let path = root.join("state/installer/bootstrap-failure.txt");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, "legacy failure\n").unwrap();
+        fs::write(&path, "unmanaged failure\n").unwrap();
 
-        let failure =
-            installer_bootstrap_failure(&root).expect("legacy failure record should load");
-        assert_eq!(failure.message(), "legacy failure");
+        assert!(installer_bootstrap_failure(&root).is_none());
 
         fs::remove_dir_all(root).unwrap();
     }
