@@ -418,6 +418,33 @@ where
     Ok(matched)
 }
 
+fn find_created_candidate_release<F>(tag: &str, gh: &mut F) -> Result<Value, String>
+where
+    F: FnMut(&[OsString]) -> Result<Vec<u8>, String>,
+{
+    const RETRY_DELAYS: [std::time::Duration; 5] = [
+        std::time::Duration::from_millis(200),
+        std::time::Duration::from_millis(400),
+        std::time::Duration::from_millis(800),
+        std::time::Duration::from_millis(1_600),
+        std::time::Duration::from_millis(3_200),
+    ];
+
+    if let Some(release) = find_candidate_release(tag, gh)? {
+        return Ok(release);
+    }
+    for delay in RETRY_DELAYS {
+        std::thread::sleep(delay);
+        if let Some(release) = find_candidate_release(tag, gh)? {
+            return Ok(release);
+        }
+    }
+
+    Err(format!(
+        "created candidate draft `{tag}` is still absent from the authenticated release inventory after bounded retries"
+    ))
+}
+
 fn submit<F>(directory: &Path, manifest: &Value, gh: &mut F) -> Result<(), String>
 where
     F: FnMut(&[OsString]) -> Result<Vec<u8>, String>,
@@ -471,9 +498,7 @@ where
                     "Unsigned local Vapor candidate {id}; source {commit}. Protected hosted gates are required before publication."
                 ),
             ]))?;
-            find_candidate_release(&tag, gh)?.ok_or(
-                "created candidate draft is absent from the authenticated release inventory",
-            )?
+            find_created_candidate_release(&tag, gh)?
         }
     };
     if release["draft"] != true
@@ -711,6 +736,7 @@ mod tests {
     #[test]
     fn candidate_submission_discovers_created_draft_and_reuses_it_on_resume() {
         let mut created = false;
+        let mut post_create_inventory_reads = 0;
         let mut calls = Vec::new();
         let mut gh = |args: &[OsString]| {
             let args = args
@@ -727,12 +753,20 @@ mod tests {
                         &format!("repos/{REPOSITORY}/releases?per_page=100")
                     ]
                 );
-                // The exact draft can be on a later page. No pending-tag REST endpoint exists.
+                // Draft creation can become visible in the authenticated inventory only
+                // after a later poll; once visible it can also be on a later page.
+                if created {
+                    post_create_inventory_reads += 1;
+                }
                 let mut pages = serde_json::to_vec(&json!([{"tag_name":"unrelated"}])).unwrap();
-                pages.extend(
-                    serde_json::to_vec(&if created { json!([draft()]) } else { json!([]) })
-                        .unwrap(),
-                );
+                let candidate_page = if !created {
+                    json!([])
+                } else if post_create_inventory_reads == 1 {
+                    json!([])
+                } else {
+                    json!([draft()])
+                };
+                pages.extend(serde_json::to_vec(&candidate_page).unwrap());
                 pages
             } else {
                 if args.starts_with(&["release".into(), "create".into()]) {
@@ -799,9 +833,18 @@ mod tests {
             .iter()
             .position(|args| args.starts_with(&["release".into(), "upload".into()]))
             .unwrap();
-        assert_eq!(discovery_positions.len(), 3);
+        assert_eq!(discovery_positions.len(), 4);
         assert!(discovery_positions[0] < created_at);
-        assert!(created_at < discovery_positions[1] && discovery_positions[1] < uploaded_at);
+        assert!(created_at < discovery_positions[1]);
+        assert!(discovery_positions[1] < discovery_positions[2]);
+        assert!(discovery_positions[2] < uploaded_at);
+        assert!(
+            calls
+                .iter()
+                .position(|args| args.starts_with(&["workflow".into(), "run".into()]))
+                .unwrap()
+                < discovery_positions[3]
+        );
     }
 
     #[test]
