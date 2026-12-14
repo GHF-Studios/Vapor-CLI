@@ -702,7 +702,7 @@ fn diagnostics_root_from_run_dir(run_dir: &Path) -> Option<&Path> {
 }
 
 fn diagnostics_dir(vapor_root: &Path) -> PathBuf {
-    vapor_root.join("diagnostics")
+    vapor_core::VaporRootLayout::from_root(vapor_root.to_path_buf()).diagnostics()
 }
 
 fn run_directory(vapor_root: &Path) -> PathBuf {

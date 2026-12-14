@@ -5,7 +5,9 @@ use std::{path::PathBuf, process::Command};
 
 /// Resolve an installed documentation section or the aggregate index.
 pub fn path(paths: &EnvironmentPaths, topic: Option<&str>) -> Result<PathBuf, String> {
-    let root = paths.installation().vapor_root().join("docs");
+    let root =
+        vapor_core::VaporRootLayout::from_root(paths.installation().vapor_root().to_path_buf())
+            .documentation();
     let candidate = topic.map_or_else(
         || root.join("index.html"),
         |name| root.join(name).join("index.html"),
