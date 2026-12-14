@@ -757,16 +757,30 @@ fn run_vapor_command_file(
     dry_run: bool,
     state: &mut ShellState,
 ) -> Result<(), String> {
-    let source = fs::read_to_string(&path)
-        .map_err(|error| format!("failed to read '{}': {error}", path.display()))?;
-    for (index, line) in source.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
+    let commands = parse_vapor_command_file(name, path)?;
+    for (index, line, parsed) in commands {
         println!("{}:{}: {line}", path.display(), index + 1);
         diagnostics::event(format!("script {name}:{}: {line}", index + 1));
         if dry_run {
+            continue;
+        }
+        diagnostics::step(format!("script {name}:{}: {line}", index + 1));
+        execute(parsed, state)?;
+        diagnostics::event(format!("script {name}:{} complete", index + 1));
+    }
+    Ok(())
+}
+
+fn parse_vapor_command_file(
+    name: &str,
+    path: &std::path::Path,
+) -> Result<Vec<(usize, String, ShellCommand)>, String> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("failed to read '{}': {error}", path.display()))?;
+    let mut commands = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let args = shlex::split(line)
@@ -774,18 +788,23 @@ fn run_vapor_command_file(
         let parsed = ShellCommand::try_parse_from(
             std::iter::once("vapor").chain(args.iter().map(String::as_str)),
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            format!(
+                "invalid command at {}:{}: {error}",
+                path.display(),
+                index + 1
+            )
+        })?;
         if !vapor_command_file_allowed(&parsed) {
-            return Err(
-                "Vapor command files may not invoke scripts or tasks, exit the host shell, perform real publishes, delete Workshop items, send diagnostics, or apply IDE repairs"
-                    .to_owned(),
-            );
+            return Err(format!(
+                "Vapor command file '{name}' may not invoke scripts or tasks, exit the host shell, perform real publishes, delete Workshop items, send diagnostics, or apply IDE repairs at {}:{}",
+                path.display(),
+                index + 1
+            ));
         }
-        diagnostics::step(format!("script {name}:{}: {line}", index + 1));
-        execute(parsed, state)?;
-        diagnostics::event(format!("script {name}:{} complete", index + 1));
+        commands.push((index, line.to_owned(), parsed));
     }
-    Ok(())
+    Ok(commands)
 }
 
 fn find_script(state: &ShellState, name: &str) -> Result<PathBuf, String> {
@@ -946,6 +965,30 @@ mod client_launch_tests {
                 }
             } if name == "platform-ci" && workspace == std::path::PathBuf::from("/work/Platform")
         ));
+    }
+
+    #[test]
+    fn dry_run_preflight_rejects_unterminated_command_file_quotes() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("tasks/release.vapor");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "metadata\nroot build 'unterminated").unwrap();
+
+        let error = super::parse_vapor_command_file("release", &path).unwrap_err();
+
+        assert!(error.contains("invalid quoting"), "{error}");
+    }
+
+    #[test]
+    fn dry_run_preflight_rejects_forbidden_command_file_operations() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("tasks/release.vapor");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "metadata\nroot publish").unwrap();
+
+        let error = super::parse_vapor_command_file("release", &path).unwrap_err();
+
+        assert!(error.contains("may not invoke"), "{error}");
     }
 
     #[test]
