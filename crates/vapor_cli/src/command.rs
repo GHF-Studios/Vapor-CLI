@@ -625,8 +625,20 @@ fn execute_task_command(command: TaskCommand, state: &mut ShellState) -> Result<
         .ok_or_else(|| "open a Vapor workspace or pass --workspace PATH".to_owned())?
         .root()
         .to_path_buf();
-    let path = find_task(&workspace_root, &name)?;
-    run_vapor_command_file(&name, &path, dry_run, state)
+    let _ = find_task(&workspace_root, &name)?;
+    let mut client = connect_client_service(state)?;
+    content_commands::open_workspace_in_service(&mut client, state)?;
+    let event = send_client_action(
+        &mut client,
+        ClientAction::Workspace(WorkspaceAction::RunTask {
+            name,
+            preview: dry_run,
+        }),
+    )?;
+    crate::console::print_operation_event(
+        &event.ok_or_else(|| "Vapor service accepted the task without a result".to_owned())?,
+    );
+    Ok(())
 }
 
 fn execute_provider(command: ProviderCommand, state: &ShellState) -> Result<(), String> {
