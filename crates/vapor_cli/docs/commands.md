@@ -9,10 +9,10 @@ entrypoints: `source`, `metadata`, `installation`, `cleanup`, `binaries`,
 `provider`, `branch`, and `diagnostics`.
 
 Repository work should live in versioned `tasks/NAME.vapor` files and run via
-`vapor task run NAME --workspace PATH`. Each non-comment line is parsed as a
-normal Vapor command against the selected repository context; task files do
-not invoke a shell or arbitrary host commands. `--dry-run` prints the exact
-commands without executing them. Use `vapor --startup-script NAME` to enter
+`vapor task run NAME --workspace PATH`. Each file starts with `task-version 1`;
+following lines use Vapor's supported task-step vocabulary against the selected
+repository context. Task files do not invoke a shell or arbitrary host commands.
+`--dry-run` prints the validated steps without executing them. Use `vapor --startup-script NAME` to enter
 the interactive shell, run an app-root startup script, and keep the shell open.
 Real Steam uploads and real IDE repair remain manual interactive-shell actions.
 
