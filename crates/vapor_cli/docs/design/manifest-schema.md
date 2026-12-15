@@ -16,16 +16,16 @@ semantic validation for composition, traits, slots, publication, and authority.
 `Cargo.toml` remains authoritative for Cargo packages, workspace membership,
 Rust dependencies, features, crate targets, and build behavior. Vapor manifest
 files record Vapor-owned identity, content role, composition, capability,
-publication, installation, and authority metadata. Application source roots use
-`App-Source.vapor.toml`; installed app roots use `App.vapor.toml`; ordinary
-source workspaces use `Workspace.vapor.toml`; registry checkouts use
-`Registry.vapor.toml`; content artifacts use their role-specific manifest
-filename.
+publication, installation, and authority metadata. Vapor Client source identity
+uses `Standalone-App.vapor.toml`; ordinary source workspaces use
+`Workspace.vapor.toml`; registry checkouts use `Registry.vapor.toml`; installed
+app roots use `App.vapor.toml`; Steam delivery policy uses identity-free
+`Steam-Delivery.vapor.toml`; content artifacts use role-specific filenames.
 
 ## Universal rules
 
 - Every manifest starts with `schema = 1`.
-- Every manifest declares exactly one primary identity section.
+- Every identity-bearing manifest declares exactly one primary identity section; policy-only manifests declare none.
 - Declaration names and organization names use lowercase kebab-case.
 - Root, workspace, registry, content, and trait declarations use local `name`;
   they do not repeat their fully-qualified identifier.
@@ -48,81 +48,25 @@ filename.
 
 ## Source-root manifests
 
-### Application source root
+### Vapor Client source identity
 
-The application source root is a pure Vapor-managed Git super-repository, not
-the Steam installation/app root and not a Cargo workspace. Its authority file is
-`App-Source.vapor.toml`:
+The Vapor Client super-repository uses Standalone-App.vapor.toml for its
+identity. This file declares only the source root [root]; it does not own Steam
+AppID, depots, or target delivery policy. Its direct Git submodules provide
+Cargo workspaces.
 
-```toml
-schema = 1
+### Steam delivery policy
 
-[root]
-name = "loo-cast"
-organization = "ghf-studios"
-version = "0.5.0"
-repository = "https://github.com/GHF-Studios/Loo-Cast"
+Steam-Delivery.vapor.toml is policy-only. It declares [steam], [steam.depots],
+and [runtime] without a repository identity. The repository's Workspace or
+Standalone-App file remains authoritative for source identity. The Loo-Cast
+checkout contains a concrete Steam-Delivery.vapor.toml.
 
-[root.steam]
-app-id = 2122620
-development-branch = "vapor-dev"
+### Installed application
 
-[root.steam.depots.common]
-id = 2122621
-
-[[root.steam.depots.common.include]]
-root = "source"
-from = "App.vapor.toml"
-to = "App.vapor.toml"
-required = true
-
-[root.steam.depots.linux]
-id = 2122622
-
-[[root.steam.depots.linux.include]]
-root = "product"
-from = "content/installed/ghf-studios/loo-cast/spacetime-engine/lib/x86_64-unknown-linux-gnu"
-to = "content/installed/ghf-studios/loo-cast/spacetime-engine/lib/x86_64-unknown-linux-gnu"
-target = "x86_64-unknown-linux-gnu"
-required = true
-
-[root.steam.depots.windows]
-id = 2122623
-
-[[root.steam.depots.windows.include]]
-root = "product"
-from = "content/installed/ghf-studios/loo-cast/spacetime-engine/lib/x86_64-pc-windows-gnullvm"
-to = "content/installed/ghf-studios/loo-cast/spacetime-engine/lib/x86_64-pc-windows-gnullvm"
-target = "x86_64-pc-windows-gnullvm"
-required = true
-
-[root.runtime]
-targets = [
-    "x86_64-unknown-linux-gnu",
-    "x86_64-pc-windows-gnullvm",
-]
-```
-
-Direct Git submodules define its application/depot workspace membership. Each
-member must be a `[workspace]` repository with a root `Cargo.toml`.
-`[root.runtime].targets` declares the app/depot release target matrix consumed
-by target-aware root commands by default. Use `--host-only` only for local
-package/dry-run smoke passes.
-`[root.steam.depots]` declares the Steamworks depot IDs and explicit include
-lists used by split-depot root publication. Each include copies one file or
-directory from either the source checkout or installation/app root into that
-depot. `target` makes an include apply only when that runtime target is staged.
-The numeric IDs in this example are Vapor's current Steamworks depot IDs.
-
-`[[root.content]]` records first-party installed-app discovery seeds for public
-Workshop content that the app may need before any external source checkout or
-registry client is available. It is not installed state; it is source-authored
-identity/provider metadata and should later be mirrored by the reviewed
-Vapor-Registry records.
-
-Workshop compositions such as Loo-Cast live in separate `[workspace]`
-repositories and are not submodules of Vapor-Root merely because they are
-first-party content.
+App.vapor.toml declares the installed product root and its app-owned
+content-discovery seeds under [[root.content]]. These seeds are not repository
+identity and are not Steam depot file allowlists.
 
 ### Workspace
 

@@ -277,7 +277,7 @@ Print the Vapor-home `lib` directory when it exists.
 ### `metadata [--format human|json]`
 
 Resolve the active source root, nearest content, app-root registration state,
-app-local tools, root/workspace policy, optional `[root.steam]` policy, and
+app-local tools, root/workspace policy, optional `[steam]` policy, and
 Cargo metadata into one report. Human-readable output is the default. JSON is
 the stable machine interface for scripts and agents.
 
@@ -298,8 +298,9 @@ installs Vapor into a Steam game directory, and Steam does not remove Vapor.
 
 Run the selected Cargo operation through app-local Rust/Cargo.
 `PROJECT` is `all` or a Cargo workspace name discovered from the active source
-root. `[workspace]` sources expose their root Cargo workspace. `[root]` sources
-expose direct submodules that declare `[workspace]` and contain `Cargo.toml`.
+root. `[workspace]` sources expose their root Cargo workspace. The Vapor Client
+super-repository exposes direct submodules that declare `[workspace]` and
+contain `Cargo.toml`. Steam-Delivery policy does not identify a source.
 
 Artifacts go to `output/debug/<project>/<target>` under the selected Vapor root
 instead of source trees. Development tooling is provisioned by the standalone
@@ -612,7 +613,7 @@ managed toolchain pin and Cargo-root `[[project]]` entries. Its nested
 the code-bearing Engine and Game are Cargo packages; Packagepack is metadata
 only.
 
-If `--app-id` is omitted, Vapor uses the installed app's `[root.steam].app-id`.
+If `--app-id` is omitted, Vapor uses the installed app's `[steam].app-id`.
 After creation, Vapor opens the new source root.
 
 First local proof:
@@ -727,7 +728,7 @@ Build Cargo workspaces into generated outputs under
 with `--release`.
 Without `--project`, the command builds only installable workspaces, meaning
 workspaces that declare at least one `[workspace].binaries` entry. When
-`[root.runtime].targets` is declared,
+`[runtime].targets` is declared,
 omitting target flags builds that full runtime matrix by default. Repeat
 `--target` to build an explicit custom subset, such as only Windows GNU/LLVM.
 Use `--project NAME` to build one declared workspace, including a non-installable
@@ -848,7 +849,7 @@ to the active app root or invoke Cargo. Re-run it to replace the previous
 standalone stage. Pass this directory to `root package-standalone` to create a
 release archive.
 
-When `[root.runtime].targets` is declared, omitting target flags stages that
+When `[runtime].targets` is declared, omitting target flags stages that
 full runtime matrix by default. Use `--target` for a deliberate subset or
 `--host-only` for a local staging pass.
 

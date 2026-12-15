@@ -1,94 +1,65 @@
-# Loo-Cast Steam content mount
+# Loo-Cast Steam delivery
 
-Vapor Client is installed and updated independently through Vapor's own
-release service. This checkout no longer declares a Steam app or depot release
-for Vapor itself and must not be used to upload Vapor binaries, tools, docs,
-source checkouts, caches, or mutable state to Steam.
+Vapor is installed and updated independently through Vapor's release service.
+The Loo-Cast Steam app contains only its Packagepack product payload: the common
+depot contains Packagepack.vapor.toml, Linux contains the Linux Packagepack
+executable, and Windows contains the Windows executable plus required
+libunwind.dll. Steam does not carry Vapor tools, source checkouts, Cargo targets,
+or mutable Vapor state.
 
-The Loo-Cast Steam app is a local Packagepack mount. The common depot contains
-`Packagepack.vapor.toml`; the Linux and Windows depots each contain one matching
-primary Packagepack executable and only runtime libraries declared as required
-by that target. The executable composes the Engine and Game; there is no
-`App.vapor.toml`, separate component directory, loose Engine/Game library, or
-Vapor locator.
+Loo-Cast is a normal Vapor workspace identified by Workspace.vapor.toml.
+Steam-Delivery.vapor.toml is separate, policy-only configuration for the Steam
+AppID, required product kind, development branch, depot IDs, explicit file
+allowlists, and supported runtime targets. It does not declare the repository
+identity. The target matrix is Linux x86_64 and Windows x86_64 GNullVM.
 
-The Loo-Cast app source/depot manifest belongs with the Loo-Cast app packaging
-source, not this Vapor Client checkout. It lives at the Loo-Cast source root as
-`App-Source.vapor.toml`; select that checkout after packaging the registered
-Loo-Cast Packagepack. `root package` stages those Steam depots without
-requiring a separate Steam-mount project. The previous workflow that ran
-`root package` and `root publish`
-from Vapor Client to assemble the Loo-Cast app is retired. Generic `root
-package` and `root publish` remain available for an explicitly selected
-application source that declares its own depot policy.
-
-`App-Source.vapor.toml` is the allowlist for app/depot files. It takes the
-composition manifest from this source checkout and product trees from
-`VAPOR_PRODUCT_ROOT`. The current product layout has shared product metadata
-plus target-specific ABI artifacts:
-
-- The common depot contains `App.vapor.toml` and shared product files.
-- The Linux depot contains the Linux engine library, game library, and
-  Packagepack binary under their `x86_64-unknown-linux-gnu` directories.
-- The Windows depot contains the Windows engine library, game library, and
-  Packagepack binary plus `libunwind.dll` under their
-  `x86_64-pc-windows-gnullvm` directories.
-
-The manifest excludes `lib/` and `bin/` from the common product trees so ABI
-files are not copied to every platform. Platform-scoped includes put each
-artifact in the depot for its target. `root.runtime.targets` is required and
-lists the ABI targets this content release supports; it does not describe Vapor
-runtime binaries. Release staging rejects targets not declared there and
-rejects a target whose platform depot or matching target-scoped product files
-are missing.
-
-Keep all Vapor-owned files and generated state outside the product tree. Product
-source caches, compiler caches, user settings, logs, installer state, and Vapor
-runtime binaries belong under Vapor home. A Steam depot include must be an
-explicit product file or composition manifest; never point it at a general
-Vapor-home directory.
+After packaging, select the Loo-Cast checkout and use the root package/publish
+commands to stage its allowlisted Steam depots. Review the generated
+output/root/content/{common,linux,windows} trees before any upload. Product
+source and build output remain under their Vapor-owned paths; Steam receives
+only files named by the delivery policy.
 
 ## Review and publish
 
-[[root.steam.depots.common.include]]
+[[steam.depots.common.include]]
 root = "source"
 from = "App.vapor.toml"
 to = "App.vapor.toml"
 required = true
 
-[root.steam.depots.linux]
+[steam.depots.linux]
 id = 2122622
 
-[[root.steam.depots.linux.include]]
+[[steam.depots.linux.include]]
 root = "source"
 from = "resources/vapor/shell-scripts/linux/vapor-launch.sh"
 to = "bin/vapor-launch.sh"
 required = true
 
-[[root.steam.depots.linux.include]]
+[[steam.depots.linux.include]]
 root = "installation"
 from = "bin/x86_64-unknown-linux-gnu"
 to = "bin/x86_64-unknown-linux-gnu"
 target = "x86_64-unknown-linux-gnu"
 required = true
 
-[root.steam.depots.windows]
+[steam.depots.windows]
 id = 2122623
 
-[[root.steam.depots.windows.include]]
+[[steam.depots.windows.include]]
 root = "source"
 from = "resources/vapor/shell-scripts/windows/vapor-launch.cmd"
 to = "bin/vapor-launch.cmd"
 required = true
 
-[[root.steam.depots.windows.include]]
+[[steam.depots.windows.include]]
 root = "installation"
 from = "bin/x86_64-pc-windows-gnullvm"
 to = "bin/x86_64-pc-windows-gnullvm"
 target = "x86_64-pc-windows-gnullvm"
 required = true
 
-[[root.steam.depots.windows.include]]
+[[steam.depots.windows.include]]
 root = "installation"
 from = "bin/x86_64-pc-windows-gnullvm/libunwind.dll"
 to = "bin/x86_64-pc-windows-gnullvm/libunwind.dll"
@@ -151,7 +122,7 @@ root package --release-targets
 root publish --dry-run --release-targets
 ```
 
-The preview stages only paths allowed by `App-Source.vapor.toml`, validates
+The preview stages only paths allowed by `Steam-Delivery.vapor.toml`, validates
 required files for the selected ABI targets, and writes SteamPipe preview
 files. It does not compile Vapor, package Vapor-home content, or upload.
 Product builds must already have produced the target-specific files under

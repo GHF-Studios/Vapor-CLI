@@ -481,7 +481,7 @@ fn resolve_runtime_targets(
     }
     if release_targets && manifest.runtime_targets().is_empty() {
         return Err(
-            "source manifest declares no runtime targets; add [root.runtime]/[workspace.runtime] targets or pass --target"
+            "source manifest declares no runtime targets; add [runtime]/[workspace.runtime] targets or pass --target"
                 .to_owned(),
         );
     }

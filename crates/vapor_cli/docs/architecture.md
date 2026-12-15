@@ -10,11 +10,10 @@ Vapor's runtime, tools, caches, or mutable state.
 
 ## Authority hierarchy
 
-1. Vapor manifests are authoritative for Vapor identity, composition, Steam app
-   policy, and workflow intent. Application source roots use
-   `App-Source.vapor.toml`; installed app roots use `App.vapor.toml`; ordinary
-   workspaces use `Workspace.vapor.toml`; content artifacts use role-specific
-   filenames.
+1. Vapor identity manifests declare source/product identities and typed
+   composition. `Steam-Delivery.vapor.toml` declares Steam publication policy
+   without declaring repository identity. Vapor Client source uses
+   `Standalone-App.vapor.toml`; ordinary workspaces use `Workspace.vapor.toml`.
 2. `Cargo.toml` is authoritative for Rust workspaces, packages, targets,
    dependencies, features, and profiles.
 3. Canonical filesystem paths are authoritative for containment.
@@ -29,15 +28,15 @@ qualified IDs.
 
 Vapor accepts two source-root kinds:
 
-- `[root]`: the pure Vapor application source/depot super-repository. It is not a
-  Cargo workspace. Direct submodules that declare `[workspace]` and contain
-  `Cargo.toml` become routed Cargo workspaces.
+- Vapor Client's `Standalone-App.vapor.toml` source: a super-repository that is
+  not itself a Cargo workspace. Direct submodules that declare `[workspace]`
+  and contain `Cargo.toml` become routed Cargo workspaces.
 - `[workspace]`: a normal Vapor/Cargo source workspace rooted in the same
   directory as its `Cargo.toml`.
 
-Content manifests cannot be standalone source roots. Starting inside
-Vapor-CLI, a game, an engine, or another nested artifact escalates to the
-highest containing `[root]` or `[workspace]`.
+Steam-Delivery policy and content manifests cannot be source roots. Starting
+inside Vapor-CLI, a game, an engine, or another nested artifact escalates to the
+highest containing Standalone-App or Workspace identity marker.
 
 The Steam installation is the app root, not a source root. It is discovered from
 the running executable.
@@ -104,7 +103,7 @@ do not proceed until required source structure and tools validate.
 ## Resolution and validation
 
 `metadata::ResolvedMetadata` is the shared snapshot used by reporting and
-action commands. It resolves source-root policy, optional `[root.steam]` policy,
+action commands. It resolves source-root policy, optional `[steam]` policy,
 app-root registration state, tool health, and Cargo-derived state once.
 
 Service-owned actions validate against the same workspace and toolchain they

@@ -61,9 +61,11 @@ Source selection is independent of the installed app:
 support it; it does not select or relocate the outer Vapor root.
 
 `source open PATH` and `source add PATH` canonicalize the path and locate the
-highest applicable source marker. `App-Source.vapor.toml` identifies an
-application/depot root; ordinary workspaces use `Workspace.vapor.toml`. A
-standalone content manifest is not a source root.
+highest applicable source marker. Standalone-App.vapor.toml identifies the
+Vapor Client source; ordinary repositories use Workspace.vapor.toml.
+Steam-Delivery.vapor.toml contains optional Steam publication policy and is
+never used as source identity. A standalone content manifest is not a source
+root.
 
 ## Ownership and implementation checkpoint
 

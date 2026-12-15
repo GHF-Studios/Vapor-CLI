@@ -139,7 +139,7 @@ impl ResolvedMetadata {
             .ok_or_else(|| {
                 if let Some(source_root) = &self.source_root {
                     format!(
-                        "source root '{}' does not declare [root.steam]",
+                        "source root '{}' does not declare [steam]",
                         source_root.display()
                     )
                 } else {

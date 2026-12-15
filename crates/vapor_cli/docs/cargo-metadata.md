@@ -10,8 +10,8 @@ normal workspace/
 ├── Workspace.vapor.toml    # [workspace]
 └── Cargo.toml    # Cargo workspace
 
-app root/
-├── App-Source.vapor.toml    # [root]
+Vapor Client source/
+├── Standalone-App.vapor.toml    # [root]
 ├── .gitmodules
 └── Vapor-CLI/
     ├── Workspace.vapor.toml    # [workspace]
@@ -31,11 +31,10 @@ by Cargo only and are not standalone source roots.
 
 The word *manifest* must always be qualified in documentation and diagnostics:
 
-- Vapor manifests own Vapor identity, content composition, Steam app policy,
-  and workflow intent. Application source roots use
-  `App-Source.vapor.toml`; installed app roots use `App.vapor.toml`; ordinary
-  workspaces use `Workspace.vapor.toml`; content artifacts use role-specific
-  filenames such as `Engine.vapor.toml` or `Packagepack.vapor.toml`.
+- Vapor identity files declare source/workspace identity; Steam-Delivery.vapor.toml
+  declares Steam publication policy. Installed app roots use App.vapor.toml;
+  ordinary workspaces use Workspace.vapor.toml; content artifacts use
+  role-specific filenames such as Engine.vapor.toml or Packagepack.vapor.toml.
 - `Cargo.toml` is the Cargo manifest. It owns Rust packages, crates, features,
   dependencies, targets, profiles, and Cargo workspace policy.
 
