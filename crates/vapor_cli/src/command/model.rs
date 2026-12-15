@@ -2,7 +2,7 @@
 
 use crate::{metadata::MetadataFormat, workflow::ProjectSelection};
 use clap::{Parser, Subcommand, ValueEnum};
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -41,6 +41,12 @@ pub enum ShellCommand {
         command: JourneyCommand,
     },
 
+    /// Manage Vapor's standalone app installation and releases.
+    App {
+        /// App lifecycle operation.
+        #[command(subcommand)]
+        command: AppCommand,
+    },
     /// Build and locally deploy the Vapor Client workspace from source.
     Client {
         /// Client operation.
@@ -144,6 +150,12 @@ pub enum ShellCommand {
         command: IdeCommand,
     },
 
+    /// Create or manage Vapor's source workspace.
+    Workspace {
+        /// Superworkspace lifecycle operation.
+        #[command(subcommand)]
+        command: WorkspaceCommand,
+    },
     /// Build, package, or publish the application/depot root.
     Root {
         /// Root application operation.
@@ -193,7 +205,7 @@ pub enum ShellCommand {
         command: PlatformCommand,
     },
 
-    /// Inspect, export, or restore this Developer setup.
+    /// Manage setup lifecycle actions and portable setup profiles.
     Setup {
         /// Setup profile operation.
         #[command(subcommand)]
@@ -643,6 +655,9 @@ pub enum SourceCommand {
         #[arg(long)]
         write: bool,
     },
+    /// Run a source lifecycle operation through Vapor's bundled setup manager.
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
 }
 
 /// Vapor-native branch operations.
@@ -1019,6 +1034,9 @@ pub enum IdeCommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Run an IDE workflow operation through Vapor's bundled setup manager.
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
 }
 
 /// Complete application/depot root operations.
@@ -1448,7 +1466,23 @@ pub enum TaskCommand {
     },
 }
 
-/// Inspect, export, or restore a Developer setup profile.
+/// Create or manage Vapor's Superworkspace.
+#[derive(Debug, Subcommand)]
+pub enum WorkspaceCommand {
+    /// Run a Superworkspace lifecycle operation through Vapor's bundled setup manager.
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
+}
+
+/// Manage Vapor's standalone app installation and releases.
+#[derive(Debug, Subcommand)]
+pub enum AppCommand {
+    /// Run an app lifecycle action through Vapor's bundled setup manager.
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
+}
+
+/// Manage setup lifecycle actions and inspect, export, or restore setup profiles.
 #[derive(Debug, Subcommand)]
 pub enum SetupCommand {
     /// Show the current setup, including any incomplete or missing pieces.
@@ -1475,6 +1509,9 @@ pub enum SetupCommand {
         #[arg(long, value_name = "PATH")]
         super_workspace: Option<PathBuf>,
     },
+    /// Run a setup lifecycle action through Vapor's bundled setup manager.
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
 }
 
 #[cfg(test)]
@@ -2271,6 +2308,32 @@ mod setup_profile_parse_tests {
     }
 
     #[test]
+    fn setup_forwards_player_and_developer_actions_to_the_managed_installer() {
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "setup", "player", "--dry-run"]).unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::External(arguments)
+            } if arguments == ["player", "--dry-run"]
+        ));
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "setup", "developer", "install", "--dry-run"]).unwrap(),
+            ShellCommand::Setup {
+                command: SetupCommand::External(arguments)
+            } if arguments == ["developer", "install", "--dry-run"]
+        ));
+    }
+
+    #[test]
+    fn app_lifecycle_actions_are_forwarded_to_the_managed_installer() {
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "app", "uninstall", "--confirm"]).unwrap(),
+            ShellCommand::App {
+                command: super::AppCommand::External(arguments)
+            } if arguments == ["uninstall", "--confirm"]
+        ));
+    }
+
+    #[test]
     fn setup_restore_requires_a_profile_and_accepts_superworkspace_override() {
         assert!(matches!(
             ShellCommand::try_parse_from([
@@ -2501,6 +2564,63 @@ mod root_deploy_profile_tests {
             ShellCommand::Root {
                 command: RootCommand::Deploy { release: true, .. }
             }
+        ));
+    }
+}
+
+#[cfg(test)]
+mod bundled_installer_parse_tests {
+    use super::{ShellCommand, SourceCommand, WorkspaceCommand};
+    use clap::Parser;
+
+    #[test]
+    fn source_clone_is_available_through_vapor_source() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "source",
+                "clone",
+                "Vapor-Client",
+                "--dry-run"
+            ])
+            .unwrap(),
+            ShellCommand::Source {
+                command: SourceCommand::External(arguments)
+            } if arguments == ["clone", "Vapor-Client", "--dry-run"]
+        ));
+    }
+
+    #[test]
+    fn workspace_creation_is_available_through_vapor_workspace() {
+        assert!(matches!(
+            ShellCommand::try_parse_from([
+                "vapor",
+                "workspace",
+                "create",
+                "--path",
+                "/tmp/vapor-workspace",
+                "--dry-run"
+            ])
+            .unwrap(),
+            ShellCommand::Workspace {
+                command: WorkspaceCommand::External(arguments)
+            } if arguments == ["create", "--path", "/tmp/vapor-workspace", "--dry-run"]
+        ));
+    }
+}
+
+#[cfg(test)]
+mod bundled_ide_parse_tests {
+    use super::{IdeCommand, ShellCommand};
+    use clap::Parser;
+
+    #[test]
+    fn ide_sync_is_available_through_vapor_ide() {
+        assert!(matches!(
+            ShellCommand::try_parse_from(["vapor", "ide", "sync"]).unwrap(),
+            ShellCommand::Ide {
+                command: IdeCommand::External(arguments)
+            } if arguments == ["sync"]
         ));
     }
 }

@@ -212,7 +212,7 @@ fn next_command(report: &MetadataReport) -> &'static str {
         return "source open /path/to/source";
     }
     if !report.app_local_tools.complete {
-        return "vapor-installer dev-env install";
+        return "vapor setup developer install";
     }
     if matches!(report.manifests.workspace.status, ResourceState::Invalid) {
         return "source status";

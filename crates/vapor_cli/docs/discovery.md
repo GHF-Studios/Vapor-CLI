@@ -36,7 +36,7 @@ in the root's relocation/restore guarantee. Host OS registrations and host-owned
 dependencies, Steam product payloads, and OS desktop/PATH/registry links remain
 outside the root by ownership; they must not become alternate Vapor data roots.
 After manually moving the whole root, its root-local launcher moves with it.
-If that launcher is missing, run `vapor-installer app ensure-launcher` with
+If that launcher is missing, run `vapor app ensure-launcher` with
 `--root PATH` (or use the Installer GUI's **Ensure this root has a Vapor
 launcher** action). Vapor checks
 the root marker and active release before writing the launcher inside that

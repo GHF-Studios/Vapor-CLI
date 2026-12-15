@@ -399,32 +399,30 @@ Consequences:
 
 The exact trust proof may evolve without changing these semantics.
 
-## Setup experience
+## Installation and setup experience
 
-Installation is owned by app-root tools, not by Vapor Shell commands. The root
-source owns the tool payload under `resources/vapor/tools` so root builds can
-ship it into the Steam app root; deployed tools run from the installed app root.
-Normal closed-alpha testers launch the Steam app; the platform entrypoint opens
-the terminal, then the launch script invokes the `vapor-installer install` shim
-before opening Vapor Shell or Play.
-
-Player-mode install prepares only basic runtime capability: SteamCMD and
-generated disposable app-root directories. Development tooling and Git-backed
-provider workflows are explicit and separate:
+Vapor installation and role setup are separate product operations. Installation
+creates or updates the standalone Vapor app under the user's explicitly selected
+root, maintains its root-local launcher and command registration, and can be
+repaired or removed independently:
 
 ```text
-rust-script --force <app-root>/resources/vapor/tools/production/app_setup/setup_development.rs
-rust-script --force <app-root>/resources/vapor/tools/production/app_setup/teardown_development.rs
+vapor app install --root DIRECTORY
+vapor app update
+vapor app repair
+vapor app uninstall --confirm
 ```
 
-The Steam app root is disposable by design. Authoritative user progress, account
-state, and authored source work must live in OS-appropriate user data or source
-directories outside the app root. If the app-root tooling is badly damaged, the
-preferred recovery is reinstalling the app or rerunning the script-owned
-bootstrap/dev-env command, not maintaining a growing set of Shell repair shims.
+Setup configures the installed instance. `setup player` prepares Player state;
+`setup developer install` reconciles the complete Developer toolset; and
+`setup developer uninstall` returns to Player setup while removing managed
+Developer tools. `setup role` exposes explicit Player/Developer transitions.
+These commands and the Installer GUI use the same operations. Vapor's root is
+not a Steam app root, and Vapor remains useful without Steam or GitHub services.
 
-Root depot staging is runtime-only. Script-managed tools and generated
-app-local state stay outside SteamPipe staging.
+The Steam desktop client is not required. SteamCMD is a managed Developer tool;
+it is not part of Player setup. Host dependencies such as Git remain owned by
+the operating system.
 
 ## IDE integration
 

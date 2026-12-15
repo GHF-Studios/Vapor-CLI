@@ -32,6 +32,7 @@ pub(super) fn execute_source(command: SourceCommand, state: &mut ShellState) -> 
             println!("hint: inspect source state with `source status`");
             Ok(())
         }
+        SourceCommand::External(arguments) => super::execute_installer_group("source", &arguments),
         SourceCommand::Repair { write } => {
             let sources = registered_sources(state)?;
             let installation = vapor_core::VaporInstallation::from_explicit_root(

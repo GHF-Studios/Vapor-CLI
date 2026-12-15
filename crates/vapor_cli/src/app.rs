@@ -3,9 +3,10 @@
 use crate::{
     app_local_tools,
     command::{
-        self, CleanupCommand, ClientCommand, ContentCommand, Control, DiagnosticsCommand,
-        LaunchCommand, PlatformCommand, ProviderCommand, RootCommand, ScriptCommand, ShellCommand,
-        SnapshotCommand, SourceCommand, TaskCommand,
+        self, AppCommand, CleanupCommand, ClientCommand, ContentCommand, Control,
+        DiagnosticsCommand, LaunchCommand, PlatformCommand, ProviderCommand, RootCommand,
+        ScriptCommand, SetupCommand, ShellCommand, SnapshotCommand, SourceCommand, TaskCommand,
+        WorkspaceCommand,
     },
     diagnostics::{self, CaptureOptions},
     discovery::EnvironmentPaths,
@@ -69,6 +70,11 @@ pub fn run() -> Result<(), String> {
         StartupMode::Direct(ShellCommand::Client { command }) => command::execute_client(command),
         StartupMode::Direct(ShellCommand::Platform { command }) => {
             command::execute_platform_ssh(command)
+        }
+        StartupMode::Direct(ShellCommand::Setup { command }) => command::execute_setup(command),
+        StartupMode::Direct(ShellCommand::App { command }) => command::execute_app(command),
+        StartupMode::Direct(ShellCommand::Workspace { command }) => {
+            command::execute_workspace(command)
         }
         mode => run_inner(mode),
     };
@@ -192,7 +198,7 @@ fn print_startup_overview(state: &ShellState) {
         if let Some(log) = failure.log() {
             println!("    log: {}", log.display());
         }
-        println!("    command: vapor-installer install");
+        println!("    command: vapor setup player");
     }
     match state.source() {
         Some(source) => {
@@ -205,11 +211,11 @@ fn print_startup_overview(state: &ShellState) {
     println!();
     println!("Next");
     if installer_failure.is_some() {
-        println!("  run the Installer or `vapor-installer install`");
+        println!("  run `vapor setup player`");
     } else if !runtime_tools_ready {
-        println!("  vapor-installer install");
+        println!("  vapor setup player");
     } else if !tool_status.complete() && state.source().is_some() {
-        println!("  vapor-installer dev-env install");
+        println!("  vapor setup developer install");
     } else if state.source().is_none() {
         println!("  launch default");
     } else {
@@ -281,7 +287,7 @@ fn shell_only_error() -> String {
     name = "vapor",
     bin_name = "vapor",
     about = "Open Vapor Shell or run a Vapor workflow command",
-    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nList validated repository recipes with `vapor task list [--workspace PATH]`; run one with `vapor task run NAME --workspace PATH`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor-installer` for setup and repair; Vapor keeps source tools under the selected root.\nUse source commands to choose the project you want Vapor to work with."
+    after_help = "Run `vapor` with no command to enter the interactive Shell.\nUse `vapor launch --current-workspace` from inside a workspace to run its default source configuration.\nUse `vapor branch status` to inspect branches, `vapor branch refresh --repository NAME --remote REMOTE` to refresh remote-tracking refs, and `vapor branch pull preview ...` / `pull confirm ...` to review and apply one fast-forward.\nUse `vapor branch task start ID --repository NAME` to start linked work, `vapor branch task attach ID --repository NAME --branch NAME --base NAME` to register an existing branch, and `vapor branch task show ID` to inspect it. Preview with `vapor branch task preview ID`, then integrate using the printed token with `vapor branch task integrate ID --confirm-plan TOKEN`.\nList validated repository recipes with `vapor task list [--workspace PATH]`; run one with `vapor task run NAME --workspace PATH`.\nUse `vapor --startup-script NAME` to run an app/source script before the prompt.\nUse `vapor ide status`, `vapor ide repair`, or `vapor ide sync` for project-local RustRover state. Use `vapor app install|update|repair|uninstall` for the Vapor app lifecycle. Use `vapor workspace create` and `vapor source clone` to prepare source workspaces. Use `vapor setup player`, `vapor setup repair`, and `vapor setup developer install` for setup actions. Use `vapor setup inspect`, `vapor setup export`, and `vapor setup restore` for setup profiles.\nUse source commands to choose the project you want Vapor to work with."
 )]
 struct HostCommand {
     /// Capture this run for explicit private-test diagnostics handling.
@@ -306,6 +312,21 @@ enum HostSubcommand {
         #[command(subcommand)]
         command: Option<LaunchCommand>,
     },
+    /// Manage Vapor's standalone app installation and releases.
+    App {
+        #[command(subcommand)]
+        command: AppCommand,
+    },
+    /// Create or manage Vapor's source workspace.
+    Workspace {
+        #[command(subcommand)]
+        command: WorkspaceCommand,
+    },
+    /// Inspect project-local IDE state or synchronize IDE workflows.
+    Ide {
+        #[command(subcommand)]
+        command: crate::command::IdeCommand,
+    },
     /// Build and locally deploy the Vapor Client workspace from source.
     Client {
         #[command(subcommand)]
@@ -320,6 +341,11 @@ enum HostSubcommand {
     Source {
         #[command(subcommand)]
         command: SourceCommand,
+    },
+    /// Manage setup lifecycle and portable setup profiles.
+    Setup {
+        #[command(subcommand)]
+        command: SetupCommand,
     },
     /// Inspect branches across Vapor's registered Superworkspace.
     Branch {
@@ -427,9 +453,13 @@ impl HostSubcommand {
                 profiling,
                 command,
             },
+            HostSubcommand::App { command } => ShellCommand::App { command },
+            HostSubcommand::Workspace { command } => ShellCommand::Workspace { command },
+            HostSubcommand::Ide { command } => ShellCommand::Ide { command },
             HostSubcommand::Client { command } => ShellCommand::Client { command },
             HostSubcommand::Platform { command } => ShellCommand::Platform { command },
             HostSubcommand::Source { command } => ShellCommand::Source { command },
+            HostSubcommand::Setup { command } => ShellCommand::Setup { command },
             HostSubcommand::Branch { command } => ShellCommand::Branch { command },
             HostSubcommand::Installation => ShellCommand::Installation,
             HostSubcommand::Cleanup { command } => ShellCommand::Cleanup { command },
@@ -1009,6 +1039,70 @@ mod host_branch_command_tests {
             StartupMode::Direct(ShellCommand::Branch {
                 command: BranchCommand::Refresh { repository, remote }
             }) if repository == "Vapor-CLI" && remote == "origin"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod setup_host_command_tests {
+    use super::{HostCommand, HostSubcommand};
+    use crate::command::{AppCommand, SetupCommand, WorkspaceCommand};
+    use clap::Parser;
+
+    #[test]
+    fn setup_lifecycle_actions_are_available_as_direct_vapor_commands() {
+        let parsed =
+            HostCommand::try_parse_from(["vapor", "setup", "developer", "install", "--dry-run"])
+                .expect("parse direct setup action");
+        assert!(matches!(
+            parsed.command,
+            Some(HostSubcommand::Setup {
+                command: SetupCommand::External(arguments)
+            }) if arguments == ["developer", "install", "--dry-run"]
+        ));
+
+        let parsed = HostCommand::try_parse_from(["vapor", "app", "uninstall", "--confirm"])
+            .expect("parse direct app lifecycle action");
+        assert!(matches!(
+            parsed.command,
+            Some(HostSubcommand::App {
+                command: AppCommand::External(arguments)
+            }) if arguments == ["uninstall", "--confirm"]
+        ));
+
+        let parsed =
+            HostCommand::try_parse_from(["vapor", "source", "clone", "Vapor-Client", "--dry-run"])
+                .expect("parse direct source clone action");
+        assert!(matches!(
+            parsed.command,
+            Some(HostSubcommand::Source {
+                command: crate::command::SourceCommand::External(arguments)
+            }) if arguments == ["clone", "Vapor-Client", "--dry-run"]
+        ));
+
+        let parsed = HostCommand::try_parse_from([
+            "vapor",
+            "workspace",
+            "create",
+            "--path",
+            "/tmp/vapor-workspace",
+            "--dry-run",
+        ])
+        .expect("parse direct workspace action");
+        assert!(matches!(
+            parsed.command,
+            Some(HostSubcommand::Workspace {
+                command: WorkspaceCommand::External(arguments)
+            }) if arguments == ["create", "--path", "/tmp/vapor-workspace", "--dry-run"]
+        ));
+
+        let parsed = HostCommand::try_parse_from(["vapor", "ide", "sync"])
+            .expect("parse direct IDE synchronization action");
+        assert!(matches!(
+            parsed.command,
+            Some(HostSubcommand::Ide {
+                command: crate::command::IdeCommand::External(arguments)
+            }) if arguments == ["sync"]
         ));
     }
 }

@@ -58,6 +58,7 @@ pub(super) fn execute(command: SetupCommand) -> Result<(), String> {
             }
         }
         SetupCommand::Restore { .. } => unreachable!("handled before inventory inspection"),
+        SetupCommand::External(_) => unreachable!("handled by the Installer bridge"),
     }
     Ok(())
 }

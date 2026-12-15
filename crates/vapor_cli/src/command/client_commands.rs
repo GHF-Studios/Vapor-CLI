@@ -4,6 +4,7 @@ use super::model::client_launch_arguments;
 use super::{ClientCommand, ClientDeployCommand, ClientLaunchMode, LaunchCommand, ShellState};
 use crate::{diagnostics, workflow};
 use std::{
+    ffi::OsString,
     io::Write,
     process::Command,
     time::{Duration, Instant},
@@ -52,6 +53,20 @@ fn execute_client_body(command: ClientCommand) -> Result<(), String> {
                 }
                 println!("Launch wrapper: {}", report.launch_script.display());
                 println!("Shell activation: {}", report.activation_script.display());
+
+                let vapor_root = vapor_core::VaporInstallation::discover()
+                    .map_err(|error| error.to_string())?
+                    .vapor_root();
+                super::execute_installer_group(
+                    "app",
+                    &[
+                        OsString::from("ensure-launcher"),
+                        OsString::from("--root"),
+                        vapor_root.into_os_string(),
+                    ],
+                )?;
+                println!("Root-local Vapor launcher refreshed.");
+
                 println!("Source bootstrap: {}", source_bootstrap.display());
                 if let Some(error) = synchronization_warning {
                     eprintln!(

@@ -23,6 +23,31 @@ pub(crate) use client_commands::execute_client;
 pub(crate) use client_commands::{
     connect_client_service, send_client_action, send_client_action_with_authoring_result,
 };
+mod installer_bridge;
+pub(crate) fn execute_setup(command: SetupCommand) -> Result<(), String> {
+    match command {
+        SetupCommand::External(arguments) => installer_bridge::run("setup", &arguments),
+        profile => setup_profile::execute(profile),
+    }
+}
+pub(crate) fn execute_app(command: AppCommand) -> Result<(), String> {
+    match command {
+        AppCommand::External(arguments) => installer_bridge::run("app", &arguments),
+    }
+}
+pub(crate) fn execute_workspace(command: WorkspaceCommand) -> Result<(), String> {
+    match command {
+        WorkspaceCommand::External(arguments) => {
+            installer_bridge::run("superworkspace", &arguments)
+        }
+    }
+}
+pub(super) fn execute_installer_group(
+    group: &str,
+    arguments: &[std::ffi::OsString],
+) -> Result<(), String> {
+    installer_bridge::run(group, arguments)
+}
 pub(crate) use source_commands::active_source_root;
 mod content_commands;
 mod journey_commands;
@@ -102,8 +127,10 @@ fn execute_body(command: ShellCommand, state: &mut ShellState) -> Result<Control
             }
         },
         ShellCommand::Client { command } => client_commands::execute_client(command)?,
+        ShellCommand::App { command } => execute_app(command)?,
+        ShellCommand::Workspace { command } => execute_workspace(command)?,
         ShellCommand::Platform { command } => platform_ssh::execute(command)?,
-        ShellCommand::Setup { command } => setup_profile::execute(command)?,
+        ShellCommand::Setup { command } => execute_setup(command)?,
         ShellCommand::Source { command } => source_commands::execute_source(command, state)?,
         ShellCommand::Branch { command } => branch_commands::execute(command, state)?,
         ShellCommand::Installation => {
@@ -268,6 +295,7 @@ fn execute_ide(command: IdeCommand, state: &ShellState) -> Result<(), String> {
                 println!("hint: preview project-local IDE repair with `ide repair --dry-run`");
             }
         }
+        IdeCommand::External(arguments) => installer_bridge::run("ide", &arguments)?,
         IdeCommand::Repair { dry_run } => {
             metadata.validate(
                 &ValidationPlan::new("repair IDE setup")
@@ -896,6 +924,9 @@ fn vapor_command_file_allowed(command: &ShellCommand) -> bool {
             }
             | ShellCommand::Ide {
                 command: IdeCommand::Repair { dry_run: false },
+            }
+            | ShellCommand::Ide {
+                command: IdeCommand::External(_),
             }
             | ShellCommand::Diagnostics {
                 command: DiagnosticsCommand::Upload { dry_run: false },

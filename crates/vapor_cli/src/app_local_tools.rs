@@ -142,7 +142,7 @@ pub fn require_status(
         return Ok(());
     }
     Err(format!(
-        "cannot {action}: the selected Vapor root's {} {} not installed\n{}\nhelp: run `vapor-installer dev-env install`\nnote: this command will not install prerequisites automatically",
+        "cannot {action}: the selected Vapor root's {} {} not installed\n{}\nhelp: run `vapor setup developer install`\nnote: this command will not install prerequisites automatically",
         missing
             .iter()
             .map(|requirement| requirement.label())
