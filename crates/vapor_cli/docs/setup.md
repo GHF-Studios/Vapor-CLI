@@ -20,18 +20,22 @@ Installing or removing either Steam game must not move, update, or uninstall
 Vapor home. Installing or removing Vapor must not modify either game's owned
 content.
 
-## Installation roles
+## Setup roles
 
-Vapor has two local roles:
+Setup assigns a role to an already installed Vapor instance; it does not install,
+update, relocate, or uninstall the Vapor application. The root-local launcher
+and app lifecycle remain available independently of the selected setup role.
 
-- **Player** installs the runtime needed to discover and launch available
-  content.
-- **Developer** installs the runtime plus the required authoring tools,
+Vapor supports two local setup roles:
+
+- **Player setup** prepares the runtime state needed to discover and launch
+  available content.
+- **Developer setup** prepares Player runtime state plus the required authoring tools,
   cross-target Rust toolchains, cross-linkers, and diagnostics tooling.
 
 Developer setup is complete by definition; the user cannot choose a partial
 Developer toolset. Ecosystem-level developer permissions are separate server
-authorization and do not change the local installation role.
+authorization and do not change the local setup role.
 
 ## Product mounting
 

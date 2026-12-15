@@ -288,9 +288,11 @@ resolved model and reject unmet prerequisites before acting.
 
 ## Setup
 
-Vapor installation and role changes are owned by the standalone Vapor
-Installer. See [installation and local setup](setup.md). No setup command
-installs Vapor into a Steam game directory, and Steam does not remove Vapor.
+The standalone Vapor Installer implements two separate lifecycles:
+`vapor app ...` manages the Vapor application and selected root, while
+`vapor setup ...` configures that installed instance's role and development
+tools. See [installation and local setup](setup.md). No setup command installs
+Vapor into a Steam game directory, and Steam does not remove Vapor.
 
 ## Cargo workflows
 
