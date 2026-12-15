@@ -116,7 +116,7 @@ needs one.
 Launch the persistently selected playable composition through the shared
 Vapor Client service. On a fresh install, the default composition resolves the
 depot-owned Packagepack, Engine, and Game without Workshop acquisition. User
-selections and their installed Workshop content remain in Vapor User Data.
+selections and their installed Workshop content remain under the selected Vapor root.
 
 ### `launch selected`
 
@@ -205,7 +205,7 @@ responsibility.
 ### `platform ssh`
 
 Platform access uses a Vapor-managed OpenSSH version and a dedicated key under
-Vapor User Data. It never uses the host's SSH config, agent, or known-hosts
+the selected Vapor root. It never uses the host's SSH config, agent, or known-hosts
 file. Requesting access starts Identity's browser confirmation; the Platform
 operator must separately approve the grant. `status` shows the HTTPS-published
 host-key fingerprint for an active request so it can be reviewed before pinning.
@@ -489,7 +489,7 @@ updates another local branch.
 
 ### `branch task list`
 
-List Vapor task records saved under Vapor User Data. Each task connects a
+List Vapor task records saved under the selected root. Each task connects a
 human-readable work ID to the explicitly selected Superworkspace repositories,
 their local branch, and the base branch/commit used to start it. The record is
 local to this Vapor installation and uses Superworkspace-relative repository
@@ -600,7 +600,7 @@ or switching Git refs. `--base` explicitly records the local integration
 target and the commit it currently points to. Run this once per repository;
 later attachments extend the same task while preserving its original title
 and retention intent. The command records repository-relative task metadata
-under Vapor User Data. It does not merge or contact remotes.
+under the selected root. It does not merge or contact remotes.
 
 ## Source session
 
@@ -745,7 +745,7 @@ compile them.
 `root build` does not refresh installed app binaries, docs, Vapor scripts, or
 launch scripts. Use `root deploy` to promote already-built app outputs into the
 active app root, or `root stage-standalone` to assemble a separate Vapor-only
-release root under Vapor User Data without changing the active installation.
+release root under the selected root without changing the active installation.
 
 ## Build snapshots
 
@@ -753,7 +753,7 @@ release root under Vapor User Data without changing the active installation.
 
 Build every workspace and profile in the checked-in snapshot recipe for the
 native target supported by the installed Vapor toolchain, then write one
-deterministic unsigned archive under canonical Vapor User Data. The source
+deterministic unsigned archive under the canonical Vapor root. The source
 recipe, registered Superworkspace, Cargo roots, host, target, and output
 directory are inferred by Vapor; callers cannot select an alternate tree.
 Every resource ceiling is required because final limits must come from
@@ -840,7 +840,7 @@ upload, or dispatch failures preserve it and print this resumable command.
 
 Copy already-built release outputs into a fresh standalone Vapor app root at
 the inferred Vapor output root at `standalone/release`. Inside an active Vapor
-session, the output and User Data roots come from the selected installation;
+session, the output and Vapor root come from the selected installation;
 from a source checkout without an App Instance, Vapor uses its canonical
 per-user product layout. The stage contains selected runtime binaries,
 required runtime libraries, Vapor launch scripts, tools, the Vapor-only app
@@ -1051,7 +1051,7 @@ in the interactive shell. When `[workspace.runtime].targets` is declared,
 creation uses that matrix by default. Real creation rejects `--target` and
 `--host-only` and requires the declared matrix to contain Linux and Windows
 targets. It validates and builds that matrix before packaging and upload. Real
-creation preflight requires Vapor User Data Rust/Cargo, cross-build tooling, and
+creation preflight requires root-managed Rust/Cargo, cross-build tooling, and
 SteamCMD. Repeat `--target` or use `--host-only` only for dry-run previews.
 
 ### `content publish ARTIFACT... [--target TARGET]... [--release-targets] [--host-only] [--dry-run] [--account ACCOUNT] [--change-note TEXT] [--yes]`
@@ -1066,7 +1066,7 @@ manifests, and must be typed manually in the interactive shell. When
 publishing packages that matrix by default. Real publication rejects `--target`
 and `--host-only` and requires the declared matrix to contain Linux and Windows
 targets. It validates and builds that matrix before packaging and upload.
-Real publication preflight requires Vapor User Data Rust/Cargo, cross-build tooling,
+Real publication preflight requires root-managed Rust/Cargo, cross-build tooling,
 and SteamCMD. An artifact ID may omit its version only when it identifies one
 source project in the open workspace; use `ID@VERSION` when the ID has multiple
 versions. Repeat `--target` or use `--host-only` only for dry-run previews.

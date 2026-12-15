@@ -23,7 +23,7 @@ Run:
 Use `vapor platform ssh status` to see local requests, `trust-host` to confirm
 the HTTPS-published server fingerprint, `connect` for an interactive session,
 and `exec` for a single command. OpenSSH is acquired and verified from the
-signed Vapor release and installed under Vapor User Data; system SSH and
+signed Vapor release and installed under the selected Vapor root; system SSH and
 ambient SSH configuration are not used. Removing the local key does not revoke
 an already approved server grant.
 

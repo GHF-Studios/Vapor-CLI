@@ -29,7 +29,7 @@ Create with Vapor executable: bin\x86_64-pc-windows-gnullvm\vapor-entrypoint.exe
 Create with Vapor arguments:  creator
 ```
 
-Creator starts the standalone Vapor chooser under Vapor User Data, or opens
+Creator starts the standalone Vapor chooser under the selected Vapor root, or opens
 the Downloads page when Vapor is absent. That chooser contains Launcher,
 Studio, IDE, Installer, and Shell. The player does not need separate Steam
 launch options for each product.

@@ -1,9 +1,8 @@
 # Vapor installation and local setup
 
-Normal closed-alpha testers should not run manual setup commands before first
-launch. The Steam app starts through the platform entrypoint and uses the
-packaged default App. First launch records Player readiness in Vapor User Data;
-it does not fetch Rust, SteamCMD, or source.
+Install Vapor by selecting an absolute root. Vapor keeps releases, tools,
+sources, Cargo state, configuration, logs, output, and mutable state inside
+that root; it does not silently choose a home or system-drive location.
 
 ## Ownership boundaries
 
@@ -40,14 +39,14 @@ Vapor treats Steam-installed products as external content mounts. Loo Cast's
 mount has `Packagepack.vapor.toml` beside its executable. Vapor binaries,
 tools, source checkouts, caches, docs, and mutable state never live in Steam.
 
-`clone.rs` clones sources into `SuperWorkspace/sources/`.
+Vapor-managed first-party checkouts live under `<selected root>/sources/`.
 
 ## Installer shim
 
 `vapor-installer` remains an app binary wrapper for launch scripts and old
 command habits. It does not make the SuperWorkspace own tools.
 
-The app root is disposable. Script-managed tools, caches, logs, receipts,
-content Library state, and build output live in Vapor User Data. The app root
-contains packaged binaries, launch/bootstrap scripts, documentation, and the
-default App payload.
+Versioned app releases live at `<selected root>/apps/vapor/releases/`; the
+active release pointer, root-local launcher, tools, caches, logs, receipts,
+content state, and build output stay under that same root. An update adds or
+activates an immutable release without creating a second Vapor data root.

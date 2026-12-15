@@ -7,11 +7,10 @@ derive a fresh install location from `HOME`, XDG, `USERPROFILE`, or
 `LOCALAPPDATA`. The installer records the selected root with `Vapor-Root.toml`.
 An explicit `VAPOR_ROOT` process variable may pass that root to a bootstrap or
 child process; a root-local launcher discovers the marker above its own path.
-Steam/depot launch is a separate product integration: current depot scripts
-still recognize the old home locator, but new Vapor setup no longer creates
-one. Until that integration is replaced, a fresh Steam launch must use its
-bundled chooser rather than assuming it can find a root. `VAPOR_ROOT` is the
-only explicit root environment variable.
+The Steam entrypoint also resolves the root from `VAPOR_ROOT` or a marker above
+its executable. The old `.vapor-root` home pointer is only inspected by the
+explicit erase flow to identify and remove a stale locator; it is not used for
+launch discovery. `VAPOR_ROOT` is the only explicit root environment variable.
 
 All Vapor-owned files use the same relative tree on Linux and Windows:
 
@@ -36,11 +35,10 @@ that tree. That project is a user-owned external workspace and is not included
 in the root's relocation/restore guarantee. Host OS registrations and host-owned
 dependencies, Steam product payloads, and OS desktop/PATH/registry links remain
 outside the root by ownership; they must not become alternate Vapor data roots.
-An external Steam/depot launcher reads the `.vapor-root` pointer when it
-cannot discover the selected root from its own path. After manually moving the
-whole root, its root-local launcher moves with it. If that launcher is missing,
-run `vapor-installer app ensure-launcher --root <absolute-path>` (or use the
-Installer GUI's **Ensure this root has a Vapor launcher** action). Vapor checks
+After manually moving the whole root, its root-local launcher moves with it.
+If that launcher is missing, run `vapor-installer app ensure-launcher` with
+`--root PATH` (or use the Installer GUI's **Ensure this root has a Vapor
+launcher** action). Vapor checks
 the root marker and active release before writing the launcher inside that
 root; no machine-wide root selection is changed.
 
@@ -108,12 +106,10 @@ intact until cache ownership/migration is decided; do not copy it or seed
 another target from it. Its size and contents are historical inventory, not a
 reason to use it for new builds.
 
-The Steam depot launch scripts currently read a legacy external `.vapor-root`
-pointer, while the native Vapor Steam entrypoint resolves the active standalone
-release below a supplied root. New Vapor setup does not create that pointer;
-when it is absent or invalid, the depot's bundled chooser launches instead of
-guessing a platform default. Replacing this with a product-owned root handoff
-is open work. Native Windows root selection, install/repair behavior, and
-runtime validation remain open. See the parent repository's explicit-root plan
-and the active `standalone-vapor-runtime` workstream for the current
+The native Steam entrypoint resolves the active standalone release below a
+selected root. The `.vapor-root` pointer is not part of that launch path. A
+product-owned handoff from the Steam depot entrypoint to a separately selected
+root remains open work, as do native Windows root selection, install/repair
+behavior, and runtime validation. See the parent repository's explicit-root
+plan and the active `standalone-vapor-runtime` workstream for the current
 checkpoint.

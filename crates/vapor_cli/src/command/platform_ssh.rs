@@ -129,7 +129,7 @@ pub(crate) fn execute(command: PlatformCommand) -> Result<(), String> {
             let trusted = access
                 .trust_host(&fingerprint)
                 .map_err(|error| error.to_string())?;
-            println!("Pinned Platform SSH host key {trusted} in Vapor User Data.");
+            println!("Pinned Platform SSH host key {trusted} under the selected Vapor root.");
             Ok(())
         }
         PlatformSshCommand::Connect { request_id } => {

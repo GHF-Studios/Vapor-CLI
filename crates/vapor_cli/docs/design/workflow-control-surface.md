@@ -46,7 +46,7 @@ Current target shape:
 
 Steam exposes two stable app entries: Play Loo-Cast (default) and Create with
 Vapor. Play launches the packaged default composition directly. Create with
-Vapor hands off to the standalone Vapor chooser under Vapor User Data, or opens
+Vapor hands off to the standalone Vapor chooser under the selected root, or opens
 the Downloads page when no release is installed. Launcher, Studio, IDE,
 Installer, and Shell remain in that standalone chooser. Other maintenance and
 developer operations are initiated from those products or terminal surfaces

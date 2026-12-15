@@ -93,7 +93,7 @@ The target Steam configuration has two user-facing options:
 - **Play Loo-Cast (default)**: native entrypoint executable with no arguments.
   This launches the default composition through Vapor Client.
 - **Create with Vapor**: the same executable with `creator` as its argument.
-  This starts the active standalone Vapor release under Vapor User Data, or
+  This starts the active standalone Vapor release under the selected root, or
   opens the Homepage Downloads page when no release is installed. The bundled
   `chooser` remains a local development and recovery route.
 
@@ -111,8 +111,8 @@ human-driven lifecycle work; scripts are the direct source-checkout command
 surface. The `installer` launch target opens the Installer GUI and falls back
 to the command-line recovery workflow if that GUI is unavailable.
 
-Player setup prepares Vapor User Data state, log, diagnostics, and mutable
-content directories. SteamCMD is a developer/publisher tool in Vapor User Data.
+Player setup prepares selected-root state, logs, diagnostics, and mutable
+content directories. SteamCMD is a required Developer tool under the selected root.
 
 It does not install Rust/Cargo or cross-build toolchains. Development tooling is
 explicit:
@@ -137,7 +137,7 @@ starts at Workshop discovery instead of trying to launch a missing root.
 From Vapor Shell, `launch default` remains available as a CLI operation. It
 verifies and launches the depot-owned Packagepack, Engine, and Game closure
 without a Workshop download. A user-selected Workshop composition remains
-mutable Library content in Vapor User Data.
+mutable Library content under the selected root.
 
 Workshop downloads use anonymous SteamCMD by default. `--account ACCOUNT` exists
 for deliberately private app/content testing, not normal Play.

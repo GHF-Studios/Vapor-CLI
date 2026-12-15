@@ -2,7 +2,7 @@
 //!
 //! Source-visible setup scripts own installation, uninstallation, player-mode
 //! bootstrap, and developer-environment upgrade/downgrade. Vapor Shell only
-//! inspects the resulting User Data tools so command preflight can point at the
+//! inspects root-managed tools so command preflight can point at the
 //! script layer without mutating the Steam app root.
 
 use crate::{cross_toolchain, discovery::InstallationPaths};
@@ -104,7 +104,7 @@ impl AppToolStatus {
     }
 }
 
-/// Inspect script-managed Vapor User Data tools.
+/// Inspect Vapor tools managed under the selected root.
 pub fn inspect(installation: &InstallationPaths) -> AppToolStatus {
     inspect_root(installation.vapor_root())
 }
@@ -142,7 +142,7 @@ pub fn require_status(
         return Ok(());
     }
     Err(format!(
-        "cannot {action}: the Vapor User Data {} {} not installed\n{}\nhelp: run `vapor-installer dev-env install`\nnote: this command will not install prerequisites automatically",
+        "cannot {action}: the selected Vapor root's {} {} not installed\n{}\nhelp: run `vapor-installer dev-env install`\nnote: this command will not install prerequisites automatically",
         missing
             .iter()
             .map(|requirement| requirement.label())

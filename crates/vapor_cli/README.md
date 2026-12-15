@@ -1,31 +1,28 @@
 # Vapor Shell
 
-Vapor Shell is the interactive boundary between the independently installed
-Vapor home, a Steam-owned product root, and an external source root containing
-critical authored source.
+Vapor Shell is the terminal interface to Vapor's selected root and local
+workbench. The CLI, GUI, setup tools, managed dependencies, and generated state
+use the same root contract.
 
-At runtime, the shell works with two active filesystem roots:
+Vapor-owned files live below one explicitly selected root:
 
 ```text
-Steam installation / app root         Active source root (critical)
-├── App.vapor.toml                    ├── Workspace.vapor.toml or Source.vapor.toml
-├── bin/vapor-launch.*                ├── Cargo.toml      (workspace roots)
-├── bin/<target>/vapor-entrypoint[.exe]
-├── bin/<target>/vapor[.exe]          ├── content directories with role manifests
-├── resources/vapor/vapor-scripts/    └── authored source
-└── content/default/                  depot-owned default App
-
-Vapor User Data
-├── state/, logs/, diagnostics/
-├── content/                         mutable Workshop artifacts
-├── output/                          disposable build and staging
-├── cache/build/                      Vapor-managed Cargo target outputs
-└── tools/
-    ├── cargo/home/
-    ├── rustup/{bin,home}/
-    ├── steamcmd/
-    └── cross-toolchains
+<selected Vapor root>
+├── apps/vapor/releases/<version>/   immutable Vapor app releases
+├── bin/                             root-local launchers
+├── sources/                         Vapor-managed first-party checkouts
+├── tools/                           managed tools and toolchains
+├── cache/                           downloads and disposable caches
+├── targets/                         Cargo target directories
+├── config/, data/state/, logs/      persistent Vapor state
+├── content/                         mutable Vapor-managed content
+├── output/                          generated packages and staging
+└── tmp/                             temporary work
 ```
+
+Steam product files remain owned by Steam. An authored source workspace may
+also be opened from outside `<selected Vapor root>`; that workspace remains
+user-owned and is not covered by Vapor-root relocation.
 
 ## Repository tasks
 
@@ -33,10 +30,12 @@ Repository-owned build, validation, and packaging recipes live in `tasks/` at
 the source root. Run one through the same Vapor command engine from the CLI or
 a hosted entrypoint with `vapor task run NAME --workspace PATH`.
 
-The roots must not overlap. Vapor discovers the installation from the running
-executable. Source roots are opened explicitly by path or app-local registered
-name, and the last active source is remembered in Vapor User Data. Interactive
-filesystem navigation is confined to the opened source root.
+The selected Vapor root, optional source workspace, and Steam product root are
+distinct contexts. Vapor discovers its root from `VAPOR_ROOT` or the root
+marker above the running executable. Source roots are opened explicitly by
+path or app-local registered name; the last active source is remembered under
+the selected root. Interactive filesystem navigation is confined to the
+opened source root.
 
 The product model also distinguishes Vapor application source such as this
 repository. It is not the installed Vapor home or the installed product root.
@@ -55,7 +54,7 @@ repository. It is not the installed Vapor home or the installed product root.
   command can affect.
 - [Cargo integration](docs/cargo-metadata.md): required Rust workspaces,
   authority boundaries, nested-workspace consequences, and derived metadata.
-- [Setup](docs/setup.md): explicit script-owned Vapor User Data installation of
+- [Setup](docs/setup.md): explicit-root installation of
   SteamCMD and developer-mode Rust/Cargo tooling, with host Git as a system
   prerequisite.
 - [Distribution](docs/distribution.md): allowlisted staging, exclusions, docs,
@@ -78,7 +77,7 @@ repository. It is not the installed Vapor home or the installed product root.
   the same thing as the Steam installation/app root.
 - Deleting or rebuilding `cargo metadata` output does not lose authored source;
   deleting either source manifest invalidates the workspace or project.
-- Missing Vapor-home Cargo remains diagnosable and explicitly repairable, but
+- Missing root-managed Cargo remains diagnosable and explicitly repairable, but
   Cargo-backed workflows cannot proceed or fall back to host Cargo.
 - `vapor metadata` reports partial state in human-readable or JSON form.
 - Commands validate only their own prerequisites and never repair them implicitly.
@@ -102,6 +101,6 @@ content install ghf-studios/loo-cast/loo-cast-packagepack
 content verify
 ```
 
-Vapor executables, managed toolchains, caches, sources, and mutable state stay
-under Vapor home. A selected Steam product root is external content context and
-is never a Vapor installation target.
+Vapor executables, managed toolchains, caches, managed sources, and mutable
+state stay under the selected root. A selected Steam product root is external
+content context and is never a Vapor installation target.

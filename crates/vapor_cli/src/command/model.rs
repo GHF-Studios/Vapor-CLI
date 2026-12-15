@@ -842,7 +842,7 @@ pub enum BranchPullCommand {
 /// A named unit of branch work that may include several declared repositories.
 #[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
 pub enum BranchTaskCommand {
-    /// List task-to-repository branch links saved in Vapor User Data.
+    /// List task-to-repository branch links saved under the selected Vapor root.
     List,
     /// Compare one saved task with live local branch and worktree state.
     Show {
@@ -1109,7 +1109,7 @@ pub enum RootCommand {
         #[arg(long)]
         validation_run_id: u64,
     },
-    /// Stage release outputs as a standalone Vapor app under Vapor User Data.
+    /// Stage release outputs as a standalone Vapor app under the selected root.
     StageStandalone {
         /// Rust target triple to include. May be repeated.
         #[arg(long, value_name = "TARGET")]

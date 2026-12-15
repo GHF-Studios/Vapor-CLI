@@ -2691,7 +2691,7 @@ fn load_task<'a>(id: &str, state: &'a ShellState) -> Result<BranchTaskRecord, St
         .tasks
         .into_iter()
         .find(|task| task.id == id)
-        .ok_or_else(|| format!("branch task '{id}' is not recorded in Vapor User Data"))
+        .ok_or_else(|| format!("branch task '{id}' is not recorded under the selected Vapor root"))
 }
 
 fn select_task_links(
@@ -3002,7 +3002,9 @@ fn show_task(id: &str, state: &ShellState) -> Result<(), String> {
         .tasks
         .iter()
         .find(|task| task.id == id)
-        .ok_or_else(|| format!("branch task '{id}' is not recorded in Vapor User Data"))?;
+        .ok_or_else(|| {
+            format!("branch task '{id}' is not recorded under the selected Vapor root")
+        })?;
     let superworkspace = registered_superworkspace(state)?;
     let git = git_provider::resolve()?;
 
@@ -3382,7 +3384,7 @@ fn start_task(
     let mut task_state = load_task_state(&state_path)?;
     if task_state.tasks.iter().any(|task| task.id == id) {
         return Err(format!(
-            "branch task '{id}' already exists in Vapor User Data"
+            "branch task '{id}' already exists under the selected Vapor root"
         ));
     }
 
