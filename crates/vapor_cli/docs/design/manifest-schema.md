@@ -1,6 +1,13 @@
 # Vapor manifest schema
 
-Status: **implemented baseline; extended by design constraints as workflows harden**
+Status: **implemented baseline**
+
+This document records what the current parser and manifests implement. It is
+not the target architecture for the Workbench and Delivery Reform. The target
+ownership/reference contract is in
+[`docs/superpowers/specs/2026-12-13-vapor-workbench-and-delivery-map.md`](../../../../../docs/superpowers/specs/2026-12-13-vapor-workbench-and-delivery-map.md).
+Do not extend this baseline with new role filenames or compatibility aliases;
+the migration will replace the overloaded roles directly.
 
 This document describes the current Vapor manifest model. The implementation
 validates the baseline identity shape today; later passes will add deeper
