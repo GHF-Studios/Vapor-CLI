@@ -290,7 +290,9 @@ fn execute_ide(command: IdeCommand, state: &ShellState) -> Result<(), String> {
                 .map_err(|error| error.to_string())?;
             print_ide_status(&status, &source_root);
             if status.is_current() {
-                println!("hint: IDE settings are current; next run `validate`");
+                println!(
+                    "hint: run `vapor ide sync` to refresh workspace-derived IDE configuration"
+                );
             } else {
                 println!("hint: preview project-local IDE repair with `ide repair --dry-run`");
             }
