@@ -1,7 +1,7 @@
 # Vapor manifests
 
 Vapor manifest filenames are role-specific where the filesystem role matters.
-Vapor Client source identity uses `Standalone-App.vapor.toml`; ordinary source
+Vapor Client source identity uses `Source.vapor.toml`; ordinary source
 workspaces use `Workspace.vapor.toml`; registry checkouts use
 `Registry.vapor.toml`; installed applications use `App.vapor.toml`; content
 artifacts use their role filename. Steam release policy lives separately in
@@ -29,7 +29,7 @@ In declarations, `name` means “the local segment declared here.” In referenc
 
 ## Source roots
 
-Vapor Client uses Standalone-App.vapor.toml to declare its source identity.
+Vapor Client uses Source.vapor.toml to declare its source identity.
 Ordinary source repositories use Workspace.vapor.toml. Steam delivery policy
 does not declare or override either identity.
 
@@ -84,7 +84,7 @@ Steam-Delivery.vapor.toml owns Steam AppID, product kind, development branch,
 depot membership, and runtime target matrix. It uses top-level [steam],
 [steam.depots.*], and [runtime] sections. Its filename and sections are
 delivery policy only; the repository identity remains in Workspace.vapor.toml
-or Standalone-App.vapor.toml. Loo-Cast is the concrete example.
+or Source.vapor.toml. Loo-Cast is the concrete example.
 
 The file is required only for products distributed through Steam. Keep Steam
 installation identity and source/workspace identity separate.

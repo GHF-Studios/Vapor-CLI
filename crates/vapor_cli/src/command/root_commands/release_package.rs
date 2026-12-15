@@ -16,7 +16,8 @@ pub(super) fn package_release_candidate(
     output_dir: &Path,
 ) -> Result<(), String> {
     let version = next_release_version(bootstrap_versions)?;
-    require_file(&source_root.join("Standalone-App.vapor.toml"))?;
+    require_file(&source_root.join("Product.vapor.toml"))?;
+    require_file(&source_root.join("Standalone-Release.vapor.toml"))?;
     require_file(&source_root.join("release/Vapor-Home.toml"))?;
     require_file(&platform_source_root.join("deploy/scripts/prepare-vapor-release-bundle.sh"))?;
     validate_stage(
@@ -85,12 +86,7 @@ pub(super) fn package_release_candidate(
     ] {
         let archive = candidate.join(platform.archive_name());
         let result = vapor_core::standalone_package::package_standalone_archive(
-            stage_root,
-            &source_root.join("Standalone-App.vapor.toml"),
-            &source_root.join("release/Vapor-Home.toml"),
-            platform,
-            &version,
-            &archive,
+            stage_root, platform, &version, &archive,
         )
         .map_err(|error| format!("failed to package {target} standalone: {error}"))?;
         println!(
@@ -268,8 +264,10 @@ mod tests {
     use tempfile::tempdir;
     use vapor_core::standalone_package::StandalonePlatform;
 
-    const APP: &str = "[root]\nname = \"vapor-client\"\norganization = \"ghf-studios\"\nversion = \"0.5.0\"\nrepository = \"https://github.com/GHF-Studios/Vapor-Client\"\n";
-    const HOME: &str = "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor\"\n";
+    const PRODUCT: &str =
+        "schema = 1\n\n[product]\nname = \"vapor\"\norganization = \"ghf-studios\"\n";
+    const RELEASE: &str = "schema = 1\n\n[release]\nproduct = \"ghf-studios/vapor\"\n\n[ecosystem]\nreference = \"ghf-studios/vapor\"\n\n[registry]\nendpoint = \"https://vapor.ghf-studios.site/api/registry\"\n\n[payload]\ntargets = [\"x86_64-unknown-linux-gnu\", \"x86_64-pc-windows-gnullvm\"]\ndirectories = [\"bin\", \"docs\", \"examples\", \"metadata\", \"resources\"]\n";
+    const HOME: &str = "schema = 1\n\n[home]\nproduct = \"ghf-studios/vapor\"\n";
     const TOOLCHAIN: &str =
         "schema = 1\nchannel = \"stable\"\nversion = \"1.97.0\"\ndate = \"2026-07-09\"\n";
 
@@ -283,7 +281,12 @@ mod tests {
         fs::write(root.join("resources/vapor/tools/compiler/tool"), "tool").unwrap();
         fs::create_dir_all(root.join("metadata")).unwrap();
         fs::write(root.join("metadata/toolchain.toml"), TOOLCHAIN).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::create_dir_all(root.join("examples")).unwrap();
         fs::write(root.join("bin").join(platform.launcher()), "launcher\n").unwrap();
+        fs::write(root.join("Product.vapor.toml"), PRODUCT).unwrap();
+        fs::write(root.join("Standalone-Release.vapor.toml"), RELEASE).unwrap();
+        fs::write(root.join("Vapor-Home.toml"), HOME).unwrap();
     }
 
     #[test]
@@ -320,7 +323,8 @@ mod tests {
         let openssh = temp.path().join("openssh");
         let output = temp.path().join("candidate");
         fs::create_dir_all(source.join("release")).unwrap();
-        fs::write(source.join("Standalone-App.vapor.toml"), APP).unwrap();
+        fs::write(source.join("Product.vapor.toml"), PRODUCT).unwrap();
+        fs::write(source.join("Standalone-Release.vapor.toml"), RELEASE).unwrap();
         fs::write(source.join("release/Vapor-Home.toml"), HOME).unwrap();
         for helper in [
             "verify_published_windows_setup_install.py",

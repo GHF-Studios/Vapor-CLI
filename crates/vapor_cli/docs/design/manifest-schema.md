@@ -17,10 +17,13 @@ semantic validation for composition, traits, slots, publication, and authority.
 Rust dependencies, features, crate targets, and build behavior. Vapor manifest
 files record Vapor-owned identity, content role, composition, capability,
 publication, installation, and authority metadata. Vapor Client source identity
-uses `Standalone-App.vapor.toml`; ordinary source workspaces use
+uses `Source.vapor.toml`; ordinary source workspaces use
 `Workspace.vapor.toml`; registry checkouts use `Registry.vapor.toml`; installed
 app roots use `App.vapor.toml`; Steam delivery policy uses identity-free
-`Steam-Delivery.vapor.toml`; content artifacts use role-specific filenames.
+`Steam-Delivery.vapor.toml`; standalone Vapor roles use `Product.vapor.toml`,
+`Standalone-Release.vapor.toml`, `Vapor-Home.toml`, and the generated
+`Vapor-Instance.vapor.toml` receipt; content artifacts use role-specific
+filenames.
 
 ## Universal rules
 
@@ -50,17 +53,20 @@ app roots use `App.vapor.toml`; Steam delivery policy uses identity-free
 
 ### Vapor Client source identity
 
-The Vapor Client super-repository uses Standalone-App.vapor.toml for its
-identity. This file declares only the source root [root]; it does not own Steam
-AppID, depots, or target delivery policy. Its direct Git submodules provide
-Cargo workspaces.
+The Vapor Client super-repository uses `Source.vapor.toml` for its source
+identity and `Product.vapor.toml` for the shipped product identity.
+`Standalone-Release.vapor.toml` owns release payload policy; `Vapor-Home.toml`
+and the generated `Vapor-Instance.vapor.toml` receipt describe lifecycle state.
+These are separate roles, not aliases for an app/depot root manifest. Direct
+Git submodules provide Cargo workspaces.
 
 ### Steam delivery policy
 
-Steam-Delivery.vapor.toml is policy-only. It declares [steam], [steam.depots],
-and [runtime] without a repository identity. The repository's Workspace or
-Standalone-App file remains authoritative for source identity. The Loo-Cast
-checkout contains a concrete Steam-Delivery.vapor.toml.
+`Steam-Delivery.vapor.toml` is policy-only. It declares `[steam]`,
+`[steam.depots]`, and `[runtime]` without a repository identity. The
+repository's `Workspace.vapor.toml` or `Source.vapor.toml` remains authoritative
+for source identity. The Loo-Cast checkout contains a concrete
+`Steam-Delivery.vapor.toml`.
 
 ### Installed application
 

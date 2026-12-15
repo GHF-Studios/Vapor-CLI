@@ -124,11 +124,14 @@ impl ShellState {
         let source_root = paths.source().root();
         let marker = manifest::source_root_marker(source_root)?;
         let source = match manifest::read(&marker, source_root)? {
-            VaporEntity::Root { id, .. } => SourceContext {
+            VaporEntity::Source { id, .. } | VaporEntity::Root { id, .. } => SourceContext {
                 kind: SourceRootKind::Root,
                 id,
                 root: source_root.to_path_buf(),
             },
+            VaporEntity::Product { id, .. } => {
+                return Err(format!("source root unexpectedly describes product '{id}'"));
+            }
             VaporEntity::Workspace { id, .. } => SourceContext {
                 kind: SourceRootKind::Workspace,
                 id,

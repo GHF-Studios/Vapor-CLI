@@ -129,7 +129,8 @@ pub(super) fn preflight(source: &Path, version: &str) -> Result<Identity, String
     for helper in [
         "release/create-vapor-candidate-manifest.py",
         "release/Vapor-Home.toml",
-        "Standalone-App.vapor.toml",
+        "Product.vapor.toml",
+        "Standalone-Release.vapor.toml",
     ] {
         if !source.join(helper).is_file() {
             return Err(format!(
@@ -237,8 +238,6 @@ pub(super) fn finish(
     ] {
         let archive = vapor_core::standalone_package::package_standalone_archive(
             stage,
-            &source.join("Standalone-App.vapor.toml"),
-            &source.join("release/Vapor-Home.toml"),
             platform,
             &identity.version,
             &directory.join(asset),
@@ -1023,7 +1022,8 @@ path = "."
         for helper in [
             "release/create-vapor-candidate-manifest.py",
             "release/Vapor-Home.toml",
-            "Standalone-App.vapor.toml",
+            "Product.vapor.toml",
+            "Standalone-Release.vapor.toml",
         ] {
             fs::write(root.path().join(helper), "test fixture input").unwrap();
         }

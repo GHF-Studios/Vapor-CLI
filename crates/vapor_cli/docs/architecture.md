@@ -13,7 +13,7 @@ Vapor's runtime, tools, caches, or mutable state.
 1. Vapor identity manifests declare source/product identities and typed
    composition. `Steam-Delivery.vapor.toml` declares Steam publication policy
    without declaring repository identity. Vapor Client source uses
-   `Standalone-App.vapor.toml`; ordinary workspaces use `Workspace.vapor.toml`.
+   `Source.vapor.toml`; ordinary workspaces use `Workspace.vapor.toml`.
 2. `Cargo.toml` is authoritative for Rust workspaces, packages, targets,
    dependencies, features, and profiles.
 3. Canonical filesystem paths are authoritative for containment.
@@ -28,7 +28,7 @@ qualified IDs.
 
 Vapor accepts two source-root kinds:
 
-- Vapor Client's `Standalone-App.vapor.toml` source: a super-repository that is
+- Vapor Client's `Source.vapor.toml` source: a super-repository that is
   not itself a Cargo workspace. Direct submodules that declare `[workspace]`
   and contain `Cargo.toml` become routed Cargo workspaces.
 - `[workspace]`: a normal Vapor/Cargo source workspace rooted in the same
@@ -36,7 +36,7 @@ Vapor accepts two source-root kinds:
 
 Steam-Delivery policy and content manifests cannot be source roots. Starting
 inside Vapor-CLI, a game, an engine, or another nested artifact escalates to the
-highest containing Standalone-App or Workspace identity marker.
+highest containing `Source.vapor.toml` or `Workspace.vapor.toml` identity marker.
 
 The Steam installation is the app root, not a source root. It is discovered from
 the running executable.

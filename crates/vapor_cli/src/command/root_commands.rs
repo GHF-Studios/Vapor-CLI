@@ -95,7 +95,7 @@ pub(super) fn execute_release_candidate_package(command: &RootCommand) -> Result
 }
 
 fn package_standalone(
-    source_root: &Path,
+    _source_root: &Path,
     stage_root: &Path,
     platform: StandalonePackagePlatform,
     version: &str,
@@ -109,15 +109,8 @@ fn package_standalone(
             vapor_core::standalone_package::StandalonePlatform::WindowsX86_64
         }
     };
-    let app_manifest = source_root.join("Standalone-App.vapor.toml");
-    let home_marker = source_root.join("release/Vapor-Home.toml");
     let archive = vapor_core::standalone_package::package_standalone_archive(
-        stage_root,
-        &app_manifest,
-        &home_marker,
-        platform,
-        version,
-        output,
+        stage_root, platform, version, output,
     )
     .map_err(|error| error.to_string())?;
     println!(

@@ -79,7 +79,7 @@ Use packages as access/license containers, not as source branches:
 - **closed-alpha/key package**: tester access to the same runtime depots;
 - **future public/release package**: customer access once the app is ready.
 
-Branches remain build channels. Keep `vapor-dev` as the development beta branch
+Branches remain build channels. Use `dev` as the development beta branch
 for uploaded test builds. Add more branches only when there is a concrete build
 promotion need, such as a stable alpha branch distinct from internal dev.
 

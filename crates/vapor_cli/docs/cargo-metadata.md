@@ -2,7 +2,7 @@
 
 ## Required structural relationship
 
-Vapor source roots are Cargo-aware, but `[root]` and `[workspace]` have
+Vapor source roots are Cargo-aware, but `[source]` and `[workspace]` have
 different shapes.
 
 ```text
@@ -11,16 +11,16 @@ normal workspace/
 └── Cargo.toml    # Cargo workspace
 
 Vapor Client source/
-├── Standalone-App.vapor.toml    # [root]
+├── Source.vapor.toml            # [source]
 ├── .gitmodules
 └── Vapor-CLI/
     ├── Workspace.vapor.toml    # [workspace]
     └── Cargo.toml
 ```
 
-`[workspace]` roots must contain a root `Cargo.toml`. `[root]` is not itself a
-Cargo workspace; its direct submodules that declare `[workspace]` and contain
-`Cargo.toml` are routed as Cargo workspaces.
+`[workspace]` roots must contain a root `Cargo.toml`. `[source]` is not itself
+a Cargo workspace; its direct submodules that declare `[workspace]` and
+contain `Cargo.toml` are routed as Cargo workspaces.
 
 Inside a Vapor workspace, role-specific content manifests describe Vapor
 content projects. A code-bearing project may also be a Cargo package; a

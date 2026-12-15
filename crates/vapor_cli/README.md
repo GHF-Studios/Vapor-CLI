@@ -8,7 +8,7 @@ At runtime, the shell works with two active filesystem roots:
 
 ```text
 Steam installation / app root         Active source root (critical)
-├── App.vapor.toml                    ├── Workspace.vapor.toml or Standalone-App.vapor.toml
+├── App.vapor.toml                    ├── Workspace.vapor.toml or Source.vapor.toml
 ├── bin/vapor-launch.*                ├── Cargo.toml      (workspace roots)
 ├── bin/<target>/vapor-entrypoint[.exe]
 ├── bin/<target>/vapor[.exe]          ├── content directories with role manifests
